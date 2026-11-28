@@ -206,7 +206,7 @@ impl Interceptor for ChromiumInterceptor {
         };
         let profile = self.profile_dir(ctx, &inst);
         let (version, running) = tokio::join!(
-            browsers::version(&self.sys, &inst, browsers::Engine::Chromium),
+            browsers::version(&self.sys, self.spec, &inst, browsers::Engine::Chromium),
             self.profile_processes(&profile)
         );
         let mut pids = self.tracker.pids();

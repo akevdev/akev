@@ -3,9 +3,9 @@
  * an interceptor gets, card status/primary action, filtering and search ranking.
  *
  * The daemon owns the list (ids: chrome, chromium, brave, edge, opera, vivaldi, arc, firefox,
- * firefox-developer, firefox-nightly, fresh-terminal, existing-terminal, android-adb, docker,
- * system-proxy, electron, manual, ios — the mock adds a few aliases). Everything here is
- * defensive: unknown ids fall back to a generic card/panel.
+ * firefox-developer, firefox-nightly, librewolf, zen, fresh-terminal, existing-terminal,
+ * android-adb, docker, system-proxy, electron, manual, ios — the mock adds a few aliases).
+ * Everything here is defensive: unknown ids fall back to a generic card/panel.
  */
 
 import type { InterceptorCategory, InterceptorInfo, Platform } from '../../api/types';
@@ -65,6 +65,8 @@ const ID_KEYWORDS: Record<string, string[]> = {
   'transparent-linux': ['transparent', 'ignores proxy', 'no proxy support', 'iptables', 'nftables', 'redirect', 'per app', 'cgroup', 'firewall', 'linux'],
   'firefox-developer': ['developer edition', 'dev'],
   'firefox-nightly': ['nightly'],
+  librewolf: ['firefox', 'gecko', 'privacy'],
+  zen: ['zen browser', 'firefox', 'gecko'],
   wireguard: ['wireguard', 'vpn', 'tunnel', 'qr code', 'iphone', 'ipad', 'ios', 'android', 'phone', 'tablet', 'whole device', 'every app'],
 };
 
@@ -210,6 +212,8 @@ const ICON_ALIASES: Record<string, string> = {
   ios: 'apple',
   'firefox-developer': 'firefox',
   'firefox-nightly': 'firefox',
+  librewolf: 'firefox',
+  zen: 'firefox',
 };
 
 /** AppIcon key for an interceptor's `icon`. */

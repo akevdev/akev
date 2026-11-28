@@ -128,7 +128,8 @@ pub trait Interceptor: Send + Sync + 'static {
 
 /// Interceptor ids only listed when they're available (installed), to keep the catalogue
 /// free of variants most people don't have.
-const LISTED_ONLY_WHEN_AVAILABLE: &[&str] = &["firefox-developer", "firefox-nightly"];
+const LISTED_ONLY_WHEN_AVAILABLE: &[&str] =
+    &["firefox-developer", "firefox-nightly", "librewolf", "zen"];
 
 /// Upper bound for one interceptor's `info()` inside [`InterceptorRegistry::list`].
 const INFO_TIMEOUT: Duration = Duration::from_secs(8);
@@ -286,6 +287,8 @@ pub const BUILTIN_IDS: &[&str] = &[
     "firefox",
     "firefox-developer",
     "firefox-nightly",
+    "librewolf",
+    "zen",
     "chromium",
     "brave",
     "edge",
@@ -592,7 +595,9 @@ mod tests {
         let ids: Vec<&str> = list.iter().map(|i| i.id.as_str()).collect();
         // Arc doesn't exist on Linux; uninstalled Firefox variants are hidden.
         assert!(!ids.contains(&"arc"));
-        assert!(!ids.contains(&"firefox-developer") && !ids.contains(&"firefox-nightly"));
+        for id in LISTED_ONLY_WHEN_AVAILABLE {
+            assert!(!ids.contains(id), "{id} listed although not installed");
+        }
         for id in [
             "chrome",
             "firefox",

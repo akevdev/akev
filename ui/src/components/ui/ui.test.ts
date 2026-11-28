@@ -56,6 +56,10 @@ describe('AppIcon', () => {
     expect(appIconFor('chrome')).toBe('chrome');
     expect(appIconFor('Google Chrome Helper')).toBe('chrome');
     expect(appIconFor('chromium-browser')).toBe('chromium');
+    expect(appIconFor('librewolf')).toBe('firefox');
+    expect(appIconFor('zen-bin')).toBe('firefox');
+    expect(appIconFor('Zen Browser')).toBe('firefox');
+    expect(appIconFor('zenity')).toBe('app');
     expect(appIconFor('python3')).toBe('python');
     expect(appIconFor('Go-http-client')).toBe('go');
     expect(appIconFor('okhttp')).toBe('android');

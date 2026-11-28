@@ -83,7 +83,7 @@ export const APP_ICON_NAMES = Object.keys(TILE_COLORS) as AppIconName[];
 const ALIASES: [RegExp, AppIconName][] = [
   [/chromium/i, 'chromium'],
   [/chrome/i, 'chrome'],
-  [/firefox|gecko|librewolf|waterfox/i, 'firefox'],
+  [/firefox|gecko|librewolf|waterfox|^zen(-bin|-browser)?$|zen browser/i, 'firefox'],
   [/edge|msedge/i, 'edge'],
   [/brave/i, 'brave'],
   [/opera/i, 'opera'],

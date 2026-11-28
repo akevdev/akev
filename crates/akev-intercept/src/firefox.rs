@@ -1,4 +1,4 @@
-//! Firefox (and Developer Edition / Nightly).
+//! Firefox (and Developer Edition / Nightly, LibreWolf, Zen).
 //!
 //! Firefox ignores Chromium-style SPKI pins and keeps its own NSS certificate store, so:
 //! * the profile (`<data_dir>/profiles/<id>`, persistent) gets a generated `user.js` with
@@ -79,6 +79,12 @@ pub fn firefox_user_js(proxy_host: &str, proxy_port: u16) -> String {
         ("network.trr.mode", Int(5)),
         // Trust CAs from the OS store too (Windows/macOS, and Linux p11-kit on newer builds).
         ("security.enterprise_roots.enabled", Bool(true)),
+        // Firefox's defaults, set because forks change them. Pinning level 2 (LibreWolf)
+        // rejects Akev's certificate for every site with a built-in pin (Google, Mozilla…)
+        // although the CA is trusted; HTTPS-Only Mode (on in LibreWolf, local addresses
+        // included) upgrades http://akev.cert/ca.crt, plain-HTTP sites and localhost servers.
+        ("security.cert_pinning.enforcement_level", Int(1)),
+        ("dom.security.https_only_mode", Bool(false)),
         // Background noise.
         ("network.captive-portal-service.enabled", Bool(false)),
         ("network.connectivity-service.enabled", Bool(false)),
@@ -385,7 +391,7 @@ impl Interceptor for FirefoxInterceptor {
         };
         let profile = self.profile_dir(ctx, &inst);
         let (version, scanned, certutil) = tokio::join!(
-            browsers::version(&self.sys, &inst, browsers::Engine::Firefox),
+            browsers::version(&self.sys, self.spec, &inst, browsers::Engine::Firefox),
             self.scanned_pids(&profile),
             self.find_certutil()
         );
@@ -620,6 +626,8 @@ mod tests {
             "user_pref(\"network.proxy.no_proxies_on\", \"\");",
             "user_pref(\"network.proxy.allow_hijacking_localhost\", true);",
             "user_pref(\"security.enterprise_roots.enabled\", true);",
+            "user_pref(\"security.cert_pinning.enforcement_level\", 1);",
+            "user_pref(\"dom.security.https_only_mode\", false);",
             "user_pref(\"network.captive-portal-service.enabled\", false);",
             "user_pref(\"browser.shell.checkDefaultBrowser\", false);",
             "user_pref(\"datareporting.policy.dataSubmissionEnabled\", false);",

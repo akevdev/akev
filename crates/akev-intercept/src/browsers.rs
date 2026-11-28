@@ -238,6 +238,37 @@ pub(crate) static FIREFOX_BROWSERS: &[BrowserSpec] = &[
             (LAD, "Firefox Nightly/firefox.exe"),
         ],
     },
+    BrowserSpec {
+        id: "librewolf",
+        name: "LibreWolf",
+        description: "Intercept a fresh, independent LibreWolf window",
+        icon: "librewolf",
+        linux_bins: &["librewolf"],
+        linux_paths: &[
+            // Debian/Ubuntu and Fedora packages, then Arch.
+            "/usr/share/librewolf/librewolf",
+            "/usr/lib/librewolf/librewolf",
+            "/usr/lib64/librewolf/librewolf",
+            "/opt/librewolf/librewolf",
+        ],
+        snaps: &[],
+        flatpaks: &["io.gitlab.librewolf-community"],
+        mac_apps: &[("LibreWolf.app", "librewolf")],
+        win_paths: &[(PF, "LibreWolf/librewolf.exe")],
+    },
+    BrowserSpec {
+        id: "zen",
+        name: "Zen Browser",
+        description: "Intercept a fresh, independent Zen Browser window",
+        icon: "zen",
+        linux_bins: &["zen-browser", "zen"],
+        linux_paths: &["/opt/zen-browser-bin/zen", "/opt/zen/zen"],
+        snaps: &[],
+        flatpaks: &["app.zen_browser.zen"],
+        // Older releases were called "Zen Browser.app".
+        mac_apps: &[("Zen.app", "zen"), ("Zen Browser.app", "zen")],
+        win_paths: &[(PF, "Zen Browser/zen.exe")],
+    },
 ];
 
 /// How a browser is installed (affects where its profile may live).
@@ -457,17 +488,27 @@ fn version_key(inst: &Installation, env: &HostEnv) -> String {
 }
 
 /// Detected version (cached until the installation changes).
-pub(crate) async fn version(sys: &Sys, inst: &Installation, engine: Engine) -> Option<String> {
+pub(crate) async fn version(
+    sys: &Sys,
+    spec: &BrowserSpec,
+    inst: &Installation,
+    engine: Engine,
+) -> Option<String> {
     let key = version_key(inst, &sys.env);
     if let Some(v) = version_cache().lock().get(&key) {
         return v.clone();
     }
-    let v = probe_version(sys, inst, engine).await;
+    let v = probe_version(sys, spec, inst, engine).await;
     version_cache().lock().insert(key, v.clone());
     v
 }
 
-async fn probe_version(sys: &Sys, inst: &Installation, engine: Engine) -> Option<String> {
+async fn probe_version(
+    sys: &Sys,
+    spec: &BrowserSpec,
+    inst: &Installation,
+    engine: Engine,
+) -> Option<String> {
     let env = &sys.env;
     match &inst.kind {
         InstallKind::AppBundle { bundle } => {
@@ -502,7 +543,7 @@ async fn probe_version(sys: &Sys, inst: &Installation, engine: Engine) -> Option
         }
         InstallKind::Native => {
             if engine == Engine::Firefox
-                && let Some(v) = firefox_application_ini_version(&inst.exe, env)
+                && let Some(v) = firefox_application_ini_version(&inst.exe, spec, env)
             {
                 return Some(v);
             }
@@ -524,7 +565,11 @@ async fn probe_version(sys: &Sys, inst: &Installation, engine: Engine) -> Option
     }
 }
 
-fn firefox_application_ini_version(exe: &Path, env: &HostEnv) -> Option<String> {
+fn firefox_application_ini_version(
+    exe: &Path,
+    spec: &BrowserSpec,
+    env: &HostEnv,
+) -> Option<String> {
     let mut dirs: Vec<PathBuf> = Vec::new();
     if let Ok(real) = std::fs::canonicalize(exe)
         && let Some(d) = real.parent()
@@ -535,9 +580,15 @@ fn firefox_application_ini_version(exe: &Path, env: &HostEnv) -> Option<String> 
         dirs.push(d.to_path_buf());
     }
     if env.os == Os::Linux {
-        // Distro launchers like /usr/bin/firefox are shell scripts, not symlinks.
-        dirs.push(env.sys_path("/usr/lib64/firefox"));
-        dirs.push(env.sys_path("/usr/lib/firefox"));
+        // Distro launchers like /usr/bin/firefox are shell scripts, not symlinks: look where
+        // this browser is usually installed (never in another variant's directory, or
+        // LibreWolf would report the version of an installed Firefox).
+        dirs.extend(
+            spec.linux_paths
+                .iter()
+                .filter_map(|p| p.rsplit_once('/'))
+                .map(|(dir, _)| env.sys_path(dir)),
+        );
     }
     dirs.iter().find_map(|d| {
         let ini = std::fs::read_to_string(d.join("application.ini")).ok()?;
@@ -648,6 +699,116 @@ mod tests {
         for s in CHROMIUM_BROWSERS.iter().filter(|s| s.id != "arc") {
             assert!(s.supported_on(Os::Linux), "{}", s.id);
         }
+        for s in FIREFOX_BROWSERS {
+            for os in [Os::Linux, Os::MacOs, Os::Windows] {
+                assert!(s.supported_on(os), "{} on {os:?}", s.id);
+            }
+        }
+    }
+
+    #[test]
+    fn firefox_forks_on_linux() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = fake_env(Os::Linux, dir.path());
+        assert_eq!(detect(spec("librewolf"), &env), None);
+        assert_eq!(detect(spec("zen"), &env), None);
+
+        // Flatpaks (the usual way to get either on Linux).
+        let lw_fp = env.sys_path("/var/lib/flatpak/exports/bin/io.gitlab.librewolf-community");
+        make_exe(&lw_fp, "#!/bin/sh\n");
+        assert!(matches!(
+            detect(spec("librewolf"), &env).unwrap().kind,
+            InstallKind::Flatpak { ref app_id, .. } if app_id == "io.gitlab.librewolf-community"
+        ));
+        let zen_fp = env
+            .home_path(".local/share/flatpak/exports/bin/app.zen_browser.zen")
+            .unwrap();
+        make_exe(&zen_fp, "#!/bin/sh\n");
+        assert_eq!(detect(spec("zen"), &env).unwrap().exe, zen_fp);
+
+        // A distro package beats the Flatpak.
+        let lw = env.sys_path("/usr/share/librewolf/librewolf");
+        make_exe(&lw, "");
+        assert_eq!(
+            detect(spec("librewolf"), &env).unwrap(),
+            Installation {
+                exe: lw,
+                kind: InstallKind::Native
+            }
+        );
+
+        // Zen's install script links `zen` into PATH; the AUR package calls it `zen-browser`.
+        make_exe(&dir.path().join("usr/bin/zen"), "");
+        assert_eq!(
+            detect(spec("zen"), &env).unwrap().exe,
+            dir.path().join("usr/bin/zen")
+        );
+        make_exe(&dir.path().join("usr/bin/zen-browser"), "");
+        assert_eq!(
+            detect(spec("zen"), &env).unwrap().exe,
+            dir.path().join("usr/bin/zen-browser")
+        );
+        // Neither is mistaken for Firefox.
+        assert_eq!(detect(spec("firefox"), &env), None);
+    }
+
+    #[test]
+    fn firefox_forks_on_macos_and_windows() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = fake_env(Os::MacOs, dir.path());
+        let old = env.sys_path("/Applications/Zen Browser.app/Contents/MacOS/zen");
+        make_exe(&old, "");
+        assert_eq!(detect(spec("zen"), &env).unwrap().exe, old);
+        let new = env.sys_path("/Applications/Zen.app/Contents/MacOS/zen");
+        make_exe(&new, "");
+        assert_eq!(detect(spec("zen"), &env).unwrap().exe, new);
+        let lw = env
+            .home_path("Applications/LibreWolf.app/Contents/MacOS/librewolf")
+            .unwrap();
+        make_exe(&lw, "");
+        assert_eq!(detect(spec("librewolf"), &env).unwrap().exe, lw);
+
+        let pf = dir.path().join("PF");
+        let env = HostEnv::empty(Os::Windows).with_var("ProgramFiles", pf.to_string_lossy());
+        assert_eq!(detect(spec("librewolf"), &env), None);
+        let lw = pf.join("LibreWolf").join("librewolf.exe");
+        let zen = pf.join("Zen Browser").join("zen.exe");
+        make_exe(&lw, "");
+        make_exe(&zen, "");
+        assert_eq!(detect(spec("librewolf"), &env).unwrap().exe, lw);
+        assert_eq!(detect(spec("zen"), &env).unwrap().exe, zen);
+    }
+
+    #[tokio::test]
+    async fn firefox_fork_version_never_reads_firefox() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = fake_env(Os::Linux, dir.path());
+        // /usr/bin/librewolf as a launcher script, with Firefox installed as well.
+        let launcher = dir.path().join("usr/bin/librewolf");
+        make_exe(
+            &launcher,
+            "#!/bin/sh\nexec /usr/lib/librewolf/librewolf \"$@\"\n",
+        );
+        for (app, version) in [("firefox", "140.0"), ("librewolf", "145.0-1")] {
+            let lib = env.sys_path(&format!("/usr/lib/{app}"));
+            make_exe(&lib.join(app), "");
+            std::fs::write(
+                lib.join("application.ini"),
+                format!("[App]\nVersion={version}\n"),
+            )
+            .unwrap();
+        }
+        let runner = MockRunner::new();
+        let sys = Sys::new(runner.clone(), env.clone());
+        let inst = detect(spec("librewolf"), &env).unwrap();
+        assert_eq!(inst.exe, launcher);
+        assert_eq!(
+            version(&sys, spec("librewolf"), &inst, Engine::Firefox)
+                .await
+                .as_deref(),
+            Some("145.0-1")
+        );
+        assert!(runner.call_lines().is_empty());
     }
 
     #[test]
@@ -845,12 +1006,16 @@ mod tests {
             kind: InstallKind::Native,
         };
         assert_eq!(
-            version(&sys, &inst, Engine::Chromium).await.as_deref(),
+            version(&sys, spec("vivaldi"), &inst, Engine::Chromium)
+                .await
+                .as_deref(),
             Some("7.0.3495.18")
         );
         // Cached: no second process.
         assert_eq!(
-            version(&sys, &inst, Engine::Chromium).await.as_deref(),
+            version(&sys, spec("vivaldi"), &inst, Engine::Chromium)
+                .await
+                .as_deref(),
             Some("7.0.3495.18")
         );
         assert_eq!(runner.call_lines().len(), 1);
@@ -868,7 +1033,9 @@ mod tests {
             kind: InstallKind::Native,
         };
         assert_eq!(
-            version(&sys, &inst, Engine::Firefox).await.as_deref(),
+            version(&sys, spec("firefox"), &inst, Engine::Firefox)
+                .await
+                .as_deref(),
             Some("132.0.2")
         );
         assert_eq!(runner.call_lines().len(), 1);
@@ -889,7 +1056,9 @@ mod tests {
             },
         };
         assert_eq!(
-            version(&sys, &inst, Engine::Chromium).await.as_deref(),
+            version(&sys, spec("chromium"), &inst, Engine::Chromium)
+                .await
+                .as_deref(),
             Some("131.0.6778.85")
         );
     }

@@ -168,6 +168,8 @@ describe('catalog', () => {
     expect(iconKey('desktop')).toBe('globe');
     expect(iconKey('ios')).toBe('apple');
     expect(iconKey('chrome')).toBe('chrome');
+    expect(iconKey('librewolf')).toBe('firefox');
+    expect(iconKey('zen')).toBe('firefox');
   });
 
   test('countByCategory', () => {

@@ -6,6 +6,13 @@ user-visible change.
 
 ## Unreleased
 
+- LibreWolf and Zen Browser can be launched from **Connect** (or `akev intercept librewolf` /
+  `akev intercept zen`) with a separate profile that trusts Akev's CA, like Firefox. They're
+  listed when they're installed. In Akev's profile, LibreWolf's strict certificate pinning and
+  HTTPS-Only Mode go back to Firefox's defaults, so sites with pinned certificates (Google,
+  Mozilla) and plain-HTTP or localhost pages work through Akev.
+- Firefox variants started by a launcher script (Developer Edition on some distributions) no
+  longer show the version of an installed Firefox on their Connect card.
 - Dependency updates.
 
 ## 0.1.2 — 2026-11-21
