@@ -6,6 +6,8 @@ user-visible change.
 
 ## Unreleased
 
+- Dependency updates.
+
 ## 0.1.2 — 2026-11-21
 
 - In-app updates work for the desktop app installed from a `.deb`, `.rpm` or `.msi` package.
