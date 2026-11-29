@@ -561,9 +561,26 @@ async fn h3_proxy(rules: RuleSet, settings: ProxySettings) -> TestProxy {
     .await
 }
 
+/// The QUIC listener's port, once it's running. The listener retries a UDP port that's in use
+/// for 5 seconds, and with tests running in parallel another test's socket can hold the number
+/// it wants: reading the port straight away failed on Windows CI.
+async fn listener_port(proxy: &TestProxy) -> u16 {
+    let deadline = Instant::now() + Duration::from_secs(7);
+    loop {
+        let status = proxy.handle.http3_status();
+        if let Some(port) = status.port {
+            return port;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "QUIC listener not running: {status:?}"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 async fn connect_proxy(proxy: &TestProxy) -> H3Client {
-    let status = proxy.handle.http3_status();
-    let port = status.port.expect("QUIC listener running");
+    let port = listener_port(proxy).await;
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let ca = rustls::pki_types::CertificateDer::from(proxy.ca.cert_der().to_vec());
     H3Client::connect(addr, "localhost", &[ca])
@@ -575,13 +592,13 @@ async fn connect_proxy(proxy: &TestProxy) -> H3Client {
 async fn quic_listener_records_h3_exchanges() {
     let origin = common::spawn_tls_upstream().await;
     let mut proxy = h3_proxy(RuleSet::default(), h3_settings(Http3UpstreamMode::Off)).await;
-    let status = proxy.handle.http3_status();
-    assert!(status.enabled);
     assert_eq!(
-        status.port,
-        Some(proxy.addr().port()),
+        listener_port(&proxy).await,
+        proxy.addr().port(),
         "same port number as the proxy"
     );
+    let status = proxy.handle.http3_status();
+    assert!(status.enabled);
     assert!(status.error.is_none());
 
     let mut client = connect_proxy(&proxy).await;
@@ -740,7 +757,7 @@ async fn quic_listener_follows_settings() {
     proxy
         .handle
         .update_settings(settings.clone(), capture.clone());
-    assert_eq!(proxy.handle.http3_status().port, Some(proxy.addr().port()));
+    assert_eq!(listener_port(&proxy).await, proxy.addr().port());
     let mut client = connect_proxy(&proxy).await;
     let r = client.get("https://akev.cert/", &[]).await.unwrap();
     assert_eq!(
@@ -757,7 +774,7 @@ async fn quic_listener_follows_settings() {
     proxy
         .handle
         .update_settings(settings.clone(), capture.clone());
-    assert_eq!(proxy.handle.http3_status().port, Some(port));
+    assert_eq!(listener_port(&proxy).await, port);
 
     // A busy port is reported.
     let busy = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
@@ -777,14 +794,8 @@ async fn quic_listener_follows_settings() {
     let busy_port = settings.http3.listen_port;
     drop(busy);
     // Retried for a while: once the port is free, the listener starts on its own.
-    let deadline = Instant::now() + Duration::from_secs(3);
-    while proxy.handle.http3_status().port.is_none() {
-        assert!(Instant::now() < deadline, "listener never started");
-        tokio::time::sleep(Duration::from_millis(50)).await;
-    }
-    let status = proxy.handle.http3_status();
-    assert_eq!(status.port, Some(busy_port));
-    assert!(status.error.is_none());
+    assert_eq!(listener_port(&proxy).await, busy_port);
+    assert!(proxy.handle.http3_status().error.is_none());
     // A settings change with nothing new for the listener leaves it alone.
     proxy
         .handle
@@ -797,7 +808,7 @@ async fn quic_listener_follows_settings() {
         .handle
         .update_settings(settings.clone(), capture.clone());
     let addr = proxy.handle.rebind(0, "127.0.0.1").await.unwrap();
-    assert_eq!(proxy.handle.http3_status().port, Some(addr.port()));
+    assert_eq!(listener_port(&proxy).await, addr.port());
 
     settings.http3.listen = false;
     proxy.handle.update_settings(settings, capture);
@@ -845,7 +856,7 @@ async fn serve_quic_socket_with_original_destination() {
 #[tokio::test]
 async fn untrusted_clients_are_reported_as_tls_failures() {
     let mut proxy = h3_proxy(RuleSet::default(), h3_settings(Http3UpstreamMode::Off)).await;
-    let port = proxy.handle.http3_status().port.unwrap();
+    let port = listener_port(&proxy).await;
     // A client that doesn't trust Akev's CA.
     let other = TestCa::new("Someone else");
     let err = H3Client::connect(
