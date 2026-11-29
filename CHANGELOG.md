@@ -6,6 +6,8 @@ user-visible change.
 
 ## Unreleased
 
+## 0.1.3 — 2026-11-29
+
 - LibreWolf and Zen Browser can be launched from **Connect** (or `akev intercept librewolf` /
   `akev intercept zen`) with a separate profile that trusts Akev's CA, like Firefox. They're
   listed when they're installed. In Akev's profile, LibreWolf's strict certificate pinning and
