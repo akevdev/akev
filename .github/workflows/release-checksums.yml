@@ -132,7 +132,7 @@ jobs:
           cat SHA256SUMS | tee -a "$GITHUB_STEP_SUMMARY"
       # Keyless Sigstore signature of the checksum list: `cosign verify-blob` proves it was made
       # by a workflow of this repository. cosign-installer has no floating major tag: pin a release.
-      - uses: sigstore/cosign-installer@v4.1.3
+      - uses: sigstore/cosign-installer@v4.1.4
       - name: Sign SHA256SUMS
         working-directory: dist
         run: cosign sign-blob --yes --bundle SHA256SUMS.sigstore.json SHA256SUMS
