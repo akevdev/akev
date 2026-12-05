@@ -74,7 +74,7 @@ fuzzing = []
 impersonate = ["dep:boring2", "dep:tokio-boring2", "dep:http2", "dep:flate2", "dep:brotli", "dep:zstd"]
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_NetworkManagement_IpHelper",
     "Win32_Networking_WinSock",
