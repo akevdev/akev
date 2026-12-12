@@ -82,7 +82,7 @@ breakpoints, or script it in JavaScript.
   HTTP/3 from clients on a QUIC listener, recording those exchanges as HTTP/3 through the same
   rules, breakpoints and inspection.
 - **Compose & replay** with tabs, history, saved requests, cURL paste, an HTTP version choice
-  (HTTP/1.1, HTTP/2, HTTP/3), and code export to 20 languages. Import HAR, Charles, mitmproxy
+  (HTTP/1.1, HTTP/2, HTTP/3), and code export to 22 targets. Import HAR, Charles, mitmproxy
   and Fiddler (`.saz`) captures; double-click a `.har` or `.akev` file to open it.
 - **Built for automation.** A token-secured REST/WebSocket API, `akev capture -- npm test`
   for CI (runs your tests through the proxy and writes a HAR), and a built-in **MCP server**

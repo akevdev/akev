@@ -121,6 +121,13 @@ fn host_and_method_notes_stay_comments() {
         let code = generate(target, &req);
         assert_confined_to_comments(&code, "os.system", "#", target);
     }
+    // Python urllib: header names it would title-case.
+    for brk in LINE_BREAKS {
+        let name = format!("x-a{brk}import os; os.system('id')#");
+        let req = request("GET", &[(name.as_str(), "1")], None);
+        let code = generate(Target::PythonUrllib, &req);
+        assert_confined_to_comments(&code, "os.system", "#", Target::PythonUrllib);
+    }
     // Wget: names of empty-valued headers.
     let name = format!("X-Empty\n{PAYLOAD}");
     let req = request("GET", &[(name.as_str(), "")], None);

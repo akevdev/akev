@@ -29,8 +29,10 @@ pub(crate) fn generate(target: Target, p: &Prepared<'_>) -> String {
         Target::NodeAxios => javascript::axios(p),
         Target::PythonRequests => python::generate(p, python::Library::Requests),
         Target::PythonHttpx => python::generate(p, python::Library::Httpx),
+        Target::PythonUrllib => python::urllib(p),
         Target::GoNetHttp => go::generate(p),
         Target::RustReqwest => rust::generate(p),
+        Target::RustUreq => rust::ureq(p),
         Target::JavaHttpClient => jvm::java(p),
         Target::KotlinOkhttp => jvm::kotlin(p),
         Target::CsharpHttpClient => dotnet::csharp(p),
@@ -51,6 +53,7 @@ pub(crate) fn uses_native_json(target: Target) -> bool {
             | Target::NodeAxios
             | Target::PythonRequests
             | Target::PythonHttpx
+            | Target::PythonUrllib
             | Target::RubyNetHttp
             | Target::PhpCurl
     )

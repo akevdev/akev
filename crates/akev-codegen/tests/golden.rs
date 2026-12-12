@@ -48,7 +48,7 @@ fn golden_outputs() {
 #[test]
 fn targets_metadata() {
     let list = targets();
-    assert_eq!(list.len(), 20);
+    assert_eq!(list.len(), 22);
     assert_eq!(list[0].id, Target::Curl);
     assert_eq!(list[0].name, "cURL");
     for info in &list {
@@ -230,4 +230,66 @@ fn generators_never_panic() {
             let _ = generate(target, &req);
         }
     }
+}
+
+#[test]
+fn urllib_notes_what_it_changes() {
+    let req = common::request(
+        "POST",
+        "https://example.com/a b?q=é",
+        &[("x-api-key", "k"), ("DNT", "1"), ("Accept", "*/*")],
+        Some(b"x"),
+    );
+    let code = generate(Target::PythonUrllib, &req);
+    assert!(
+        code.contains(
+            "# Note: urllib title-cases header names, so this sends x-api-key as X-Api-Key and DNT as Dnt.\n"
+        ),
+        "{code}"
+    );
+    assert!(
+        code.contains("# Note: urllib adds Content-Type: application/x-www-form-urlencoded"),
+        "{code}"
+    );
+    // http.client refuses spaces and non-ASCII in the request line.
+    assert!(
+        code.contains("url = \"https://example.com/a%20b?q=%C3%A9\"\n"),
+        "{code}"
+    );
+
+    // Title-cased names and a Content-Type: nothing to note.
+    let req = common::request(
+        "PUT",
+        "https://example.com/",
+        &[("Content-Type", "text/plain"), ("X-Api-Key", "k")],
+        Some(b"x"),
+    );
+    let code = generate(Target::PythonUrllib, &req);
+    assert!(!code.contains("Note:"), "{code}");
+}
+
+#[test]
+fn ureq_sends_bodies_with_any_method() {
+    let req = common::request("GET", "https://example.com/", &[], Some(b"x"));
+    let code = generate(Target::RustUreq, &req);
+    assert!(
+        code.contains(
+            ".get(\"https://example.com/\")\n        .force_send_body()\n        .send(body)?;"
+        ),
+        "{code}"
+    );
+    let req = common::request("PROPFIND", "https://example.com/", &[], None);
+    let code = generate(Target::RustUreq, &req);
+    assert!(code.contains(".method(\"PROPFIND\")"), "{code}");
+    assert!(
+        code.contains(
+            "// Note: ureq only sends GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE and PATCH"
+        ),
+        "{code}"
+    );
+    assert!(code.contains(".body(())?;"), "{code}");
+    assert!(
+        code.contains("let mut response = agent.run(request)?;"),
+        "{code}"
+    );
 }

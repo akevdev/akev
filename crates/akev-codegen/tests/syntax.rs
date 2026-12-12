@@ -238,7 +238,11 @@ fn python_snippets_parse() {
     }
     check_targets(
         "python",
-        &[Target::PythonRequests, Target::PythonHttpx],
+        &[
+            Target::PythonRequests,
+            Target::PythonHttpx,
+            Target::PythonUrllib,
+        ],
         |n, t| format!("{n}-{}.py", t.id()),
         |p| {
             run(Command::new("python3")
@@ -333,7 +337,7 @@ fn rust_snippets_parse_with_rustfmt() {
     // Strict: the snippet must already be rustfmt-formatted (modulo the final newline).
     check_targets(
         "rust",
-        &[Target::RustReqwest],
+        &[Target::RustReqwest, Target::RustUreq],
         |n, _| format!("{n}.rs"),
         |p| {
             let code = std::fs::read_to_string(p).map_err(|e| e.to_string())?;

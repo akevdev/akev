@@ -30,8 +30,8 @@
 //! encodings it supports and transparently decodes the response); the raw HTTP target keeps
 //! the header verbatim. Every other target drops it, because its client either negotiates
 //! compression itself and decodes transparently (requests, httpx, Go, OkHttp, URLSession,
-//! Net::HTTP, Dart, axios, Node fetch, HTTPie, browsers) or would otherwise hand back
-//! undecoded bytes (Java `HttpClient`, wget, reqwest without features). C# enables
+//! Net::HTTP, Dart, axios, Node fetch, HTTPie, browsers, ureq for gzip) or would otherwise
+//! hand back undecoded bytes (Java `HttpClient`, wget, urllib, reqwest without features). C# enables
 //! `AutomaticDecompression` and PHP sets `CURLOPT_ENCODING => ''` when the original request
 //! asked for compression.
 //!
@@ -41,17 +41,22 @@
 //! `Note:` comment rather than silently changing it:
 //!
 //! * Non-ASCII header values are sent as their UTF-8 bytes. That's natural for the shell
-//!   tools, Go, reqwest, PHP and Ruby; JavaScript clients write header values as Latin-1, so
+//!   tools, Go, PHP and Ruby; reqwest and ureq take them as `.as_bytes()` (http 1.6 accepts
+//!   only visible ASCII from a `&str`); JavaScript clients write header values as Latin-1, so
 //!   the value is converted to a string of its UTF-8 bytes; Python passes `bytes`; OkHttp uses
 //!   `addUnsafeNonAscii`; C# sets `RequestHeaderEncodingSelector`. Java's `HttpClient`, .NET's
 //!   `Invoke-WebRequest` and `dart:io` can't send them at all (note).
 //! * `fetch` can't set `Host` (and browsers drop every forbidden header, e.g. `Cookie`,
 //!   `Origin`, `Sec-*`), URLSession may override `Host`, requests/HTTPX upper-case custom
-//!   methods, Wget2 ignores empty header values, and `fetch`/OkHttp/URLSession can't send a
-//!   body with GET or HEAD (it's omitted) — each with a note.
+//!   methods, ureq refuses them, urllib title-cases header names and adds a form
+//!   `Content-Type` to bodies without one, Wget2 ignores empty header values, and
+//!   `fetch`/OkHttp/URLSession can't send a body with GET or HEAD (it's omitted) — each with a
+//!   note.
 //! * URLs are emitted verbatim, except for `java.net.URI`, Foundation's `URL` and Dart's
 //!   `Uri.parse`, which get characters RFC 3986 doesn't allow (`"`, `{`, `[` in the path, …)
-//!   percent-encoded.
+//!   percent-encoded, and for urllib and ureq, which get only the bytes they refuse
+//!   percent-encoded (`http.client`: spaces, control characters, non-ASCII; `http::Uri`:
+//!   spaces, control characters, `<`, `>`, a backtick in the path, `"` in the query).
 //!
 //! ## Bodies
 //!
@@ -149,10 +154,14 @@ pub enum Target {
     PythonRequests,
     /// Python with HTTPX.
     PythonHttpx,
+    /// Python's standard library `urllib.request` (no dependencies).
+    PythonUrllib,
     /// Go `net/http`.
     GoNetHttp,
     /// Rust reqwest (async, tokio).
     RustReqwest,
+    /// Rust ureq 3 (blocking).
+    RustUreq,
     /// Java 15+ `java.net.http.HttpClient`.
     JavaHttpClient,
     /// Kotlin with OkHttp 4+.
@@ -173,7 +182,7 @@ pub enum Target {
 
 impl Target {
     /// Every target, in display order.
-    pub const ALL: [Target; 20] = [
+    pub const ALL: [Target; 22] = [
         Target::Curl,
         Target::CurlWindows,
         Target::Wget,
@@ -184,8 +193,10 @@ impl Target {
         Target::NodeAxios,
         Target::PythonRequests,
         Target::PythonHttpx,
+        Target::PythonUrllib,
         Target::GoNetHttp,
         Target::RustReqwest,
+        Target::RustUreq,
         Target::JavaHttpClient,
         Target::KotlinOkhttp,
         Target::CsharpHttpClient,
@@ -209,8 +220,10 @@ impl Target {
             Target::NodeAxios => "node-axios",
             Target::PythonRequests => "python-requests",
             Target::PythonHttpx => "python-httpx",
+            Target::PythonUrllib => "python-urllib",
             Target::GoNetHttp => "go-net-http",
             Target::RustReqwest => "rust-reqwest",
+            Target::RustUreq => "rust-ureq",
             Target::JavaHttpClient => "java-http-client",
             Target::KotlinOkhttp => "kotlin-okhttp",
             Target::CsharpHttpClient => "csharp-http-client",
@@ -235,8 +248,10 @@ impl Target {
             Target::NodeAxios => ("Node.js · Axios", "javascript", "Node.js"),
             Target::PythonRequests => ("Python · requests", "python", "Python"),
             Target::PythonHttpx => ("Python · HTTPX", "python", "Python"),
+            Target::PythonUrllib => ("Python · urllib", "python", "Python"),
             Target::GoNetHttp => ("Go · net/http", "go", "Go"),
             Target::RustReqwest => ("Rust · reqwest", "rust", "Rust"),
+            Target::RustUreq => ("Rust · ureq", "rust", "Rust"),
             Target::JavaHttpClient => ("Java · HttpClient", "java", "Java"),
             Target::KotlinOkhttp => ("Kotlin · OkHttp", "kotlin", "Kotlin"),
             Target::CsharpHttpClient => ("C# · HttpClient", "csharp", "C#"),
@@ -262,9 +277,9 @@ impl Target {
             Target::Powershell => "ps1",
             Target::JsFetch => "js",
             Target::NodeFetch | Target::NodeAxios => "mjs",
-            Target::PythonRequests | Target::PythonHttpx => "py",
+            Target::PythonRequests | Target::PythonHttpx | Target::PythonUrllib => "py",
             Target::GoNetHttp => "go",
-            Target::RustReqwest => "rs",
+            Target::RustReqwest | Target::RustUreq => "rs",
             Target::JavaHttpClient => "java",
             Target::KotlinOkhttp => "kt",
             Target::CsharpHttpClient => "cs",

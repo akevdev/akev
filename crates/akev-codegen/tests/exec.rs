@@ -104,6 +104,10 @@ const UPPERCASE_METHODS: [Target; 2] = [Target::PythonRequests, Target::PythonHt
 /// Clients that always derive `Host` from the URL (the snippet carries a note).
 const URL_HOST_ONLY: [Target; 2] = [Target::JsFetch, Target::NodeFetch];
 
+/// Clients that refuse non-standard methods outright (the snippet carries a note), so a
+/// fixture with one sends nothing.
+const STANDARD_METHODS_ONLY: [Target; 1] = [Target::RustUreq];
+
 /// A fixture pointed at the capture server (plain HTTP), minus what `target` documents it
 /// can't send.
 fn localize(req: &SnippetRequest, port: u16, target: Target) -> SnippetRequest {
@@ -237,6 +241,13 @@ fn verify(name: &str, target: Target, req: &SnippetRequest, got: &Captured) -> R
 fn exec_target(target: Target, file: &str, run: impl Fn(&Path) -> Command) {
     let mut failures = Vec::new();
     for case in common::cases() {
+        let standard = [
+            "GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS", "PATCH", "TRACE", "CONNECT",
+        ]
+        .contains(&case.request.method.to_ascii_uppercase().as_str());
+        if STANDARD_METHODS_ONLY.contains(&target) && !standard {
+            continue;
+        }
         let dir = common::temp_dir(&format!("exec-{}-{}", target.id(), case.name));
         let (port, rx) = capture_server();
         let req = localize(&case.request, port, target);
@@ -330,6 +341,41 @@ fn exec_python_httpx() {
         return eprintln!("skipping: httpx");
     }
     exec_target(Target::PythonHttpx, "snippet.py", python);
+}
+
+#[test]
+#[ignore = "runs local tools against a loopback server"]
+fn exec_python_urllib() {
+    if !common::have("python3", &["-c", "import urllib.request"]) {
+        return eprintln!("skipping: python3");
+    }
+    exec_target(Target::PythonUrllib, "snippet.py", python);
+}
+
+/// Builds each ureq snippet as its own package; the packages share one target directory, so
+/// ureq is compiled once. Needs ureq 3 from crates.io (or the local cargo cache).
+#[test]
+#[ignore = "runs local tools against a loopback server"]
+fn exec_rust_ureq() {
+    if !common::have("cargo", &["--version"]) {
+        return eprintln!("skipping: cargo");
+    }
+    let target_dir = common::temp_dir("exec-rust-ureq-target");
+    exec_target(Target::RustUreq, "main.rs", |p| {
+        let dir = p.parent().expect("snippet dir");
+        std::fs::write(
+            dir.join("Cargo.toml"),
+            "[package]\nname = \"snippet\"\nversion = \"0.0.0\"\nedition = \"2021\"\n\n\
+             [[bin]]\nname = \"snippet\"\npath = \"main.rs\"\n\n\
+             [dependencies]\nureq = \"3\"\n\n[workspace]\n",
+        )
+        .expect("write Cargo.toml");
+        let mut c = Command::new("cargo");
+        c.args(["run", "--quiet", "--manifest-path"])
+            .arg(dir.join("Cargo.toml"))
+            .env("CARGO_TARGET_DIR", &target_dir);
+        c
+    });
 }
 
 fn node(p: &Path) -> Command {

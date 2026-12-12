@@ -21,7 +21,7 @@ more capable alternative to HTTP Toolkit. It's a Rust workspace plus a TypeScrip
 | `akev-core` | Shared types: exchanges, events, headers, rules model, settings, breakpoints, interceptor descriptors. serde camelCase ⇄ UI. |
 | `akev-ca` | Root CA load/generate (ECDSA P-256) & cached leaf certificates for MITM. |
 | `akev-content` | Content-encoding decode/encode, content sniffing, pretty formatting, protobuf/gRPC/msgpack/CBOR/SSE/multipart/JWT/image decoders, typed protobuf decoding with user schemas (`schema`, prost-reflect), `view_body` for the UI, the LLM traffic lens (`llm`: recognises OpenAI / Anthropic / Gemini / Ollama / OpenAI-compatible calls and normalises them into conversations, reassembling streams). |
-| `akev-codegen` | Snippet generation for 20 targets; cURL parser. |
+| `akev-codegen` | Snippet generation for 22 targets; cURL parser. |
 | `akev-filter` | Traffic filter query language (parser, evaluator, autocompletion, docs). |
 | `akev-rules` | Rule compilation & evaluation (matchers, modifier stacking, terminal actions), transforms, mock/map-local/forward helpers, QuickJS scripting, HTTP Toolkit rule import. |
 | `akev-store` | Event → record ingestion, body memory budget with zstd spill-to-disk, queries, live StoreEvents, HAR 1.2 import/export, `.akev` sessions and the session library (`SessionLibrary`), Charles `.chlsj` and mitmproxy flow import. |

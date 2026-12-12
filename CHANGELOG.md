@@ -10,6 +10,14 @@ user-visible change.
   bodies for GraphQL detection, the LLM lens, JWTs and gRPC-JSON, could run out of stack on
   deeply nested input disguised as a raw value (RUSTSEC-2026-0650); serde_json 1.0.157 fixes
   it.
+- Two more code export targets: **Python · urllib**, which runs on any Python 3 with nothing
+  to install, and **Rust · ureq**, a blocking client that fits in a plain `fn main()`. Where
+  either client can't send the request exactly as captured, the snippet says so in a note:
+  urllib title-cases header names and adds a form `Content-Type` to bodies without one, and
+  ureq refuses methods other than the nine standard ones.
+- Rust · reqwest snippets for requests with a non-ASCII header value failed with
+  `InvalidHeaderValue`: since http 1.6, a header value given as a string must be ASCII. They
+  now pass such values as bytes.
 - Dependency updates.
 
 ## 0.1.3 — 2026-11-29

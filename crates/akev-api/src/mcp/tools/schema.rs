@@ -305,8 +305,8 @@ pub(super) fn base_definitions() -> Vec<Value> {
             "akev_snippet",
             "Code snippet",
             "Generate code reproducing a captured request. Targets: curl, curl-windows, wget, httpie, powershell, js-fetch, \
-             node-fetch, node-axios, python-requests, python-httpx, go-net-http, rust-reqwest, java-http-client, \
-             kotlin-okhttp, csharp-http-client, php-curl, ruby-net-http, swift-url-session, dart-http, raw-http.",
+             node-fetch, node-axios, python-requests, python-httpx, python-urllib, go-net-http, rust-reqwest, \
+             rust-ureq, java-http-client, kotlin-okhttp, csharp-http-client, php-curl, ruby-net-http, swift-url-session, dart-http, raw-http.",
             json!({ "id": id, "target": { "type": "string", "description": "Default curl." } }),
             &["id"],
             read_only(),
