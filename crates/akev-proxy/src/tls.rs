@@ -78,7 +78,7 @@ fn alpn(h2: bool) -> Vec<Vec<u8>> {
 
 impl TlsConfigs {
     pub(crate) fn new(ca: Arc<CertificateAuthority>) -> Result<Self, rustls::Error> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(akev_ca::crypto_provider());
         let sessions: Arc<dyn StoresServerSessions> = ServerSessionMemoryCache::new(4096);
         let resolver: Arc<dyn ResolvesServerCert> = Arc::new(SniResolver { ca });
         let build = |h2: bool| -> Result<Arc<ServerConfig>, rustls::Error> {

@@ -426,13 +426,11 @@ impl rustls::server::ResolvesServerCert for FixedCert {
 pub async fn spawn_tls_upstream() -> SocketAddr {
     let ca = CertificateAuthority::generate().expect("upstream CA");
     let key = ca.leaf_for("localhost").expect("leaf");
-    let mut cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .expect("versions")
-    .with_no_client_auth()
-    .with_cert_resolver(Arc::new(FixedCert(key)));
+    let mut cfg = rustls::ServerConfig::builder_with_provider(Arc::new(akev_ca::crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .expect("versions")
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(FixedCert(key)));
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(cfg));
     let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");

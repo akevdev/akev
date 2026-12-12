@@ -51,12 +51,11 @@ impl ApiTls {
     /// A certificate from `ca` for `names` (see [`certificate_names`]).
     pub(crate) fn new(ca: &CertificateAuthority, names: Vec<String>) -> anyhow::Result<Arc<Self>> {
         let cert = Arc::new(ArcSwap::new(ca.server_certificate(&names)?));
-        let mut config = rustls::ServerConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?
-        .with_no_client_auth()
-        .with_cert_resolver(Arc::new(Resolver(cert.clone())));
+        let mut config =
+            rustls::ServerConfig::builder_with_provider(Arc::new(akev_ca::crypto_provider()))
+                .with_safe_default_protocol_versions()?
+                .with_no_client_auth()
+                .with_cert_resolver(Arc::new(Resolver(cert.clone())));
         // axum serves HTTP/1.1 (WebSockets included).
         config.alpn_protocols = vec![b"http/1.1".to_vec()];
         Ok(Arc::new(ApiTls {

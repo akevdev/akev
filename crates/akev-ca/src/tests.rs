@@ -109,7 +109,7 @@ fn verify_leaf(
     roots.add(CertificateDer::from(root_der.to_vec())).unwrap();
     let verifier = WebPkiServerVerifier::builder_with_provider(
         Arc::new(roots),
-        Arc::new(rustls::crypto::ring::default_provider()),
+        Arc::new(crate::crypto_provider()),
     )
     .build()
     .unwrap();
@@ -1353,9 +1353,12 @@ fn server_certificate_covers_every_name() {
     roots
         .add(CertificateDer::from(ca.cert_der().to_vec()))
         .unwrap();
-    let verifier = WebPkiServerVerifier::builder(Arc::new(roots))
-        .build()
-        .unwrap();
+    let verifier = WebPkiServerVerifier::builder_with_provider(
+        Arc::new(roots),
+        Arc::new(crate::crypto_provider()),
+    )
+    .build()
+    .unwrap();
     for name in ["localhost", "127.0.0.1", "192.168.1.23", "my-laptop"] {
         verifier
             .verify_server_cert(

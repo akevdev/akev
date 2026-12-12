@@ -1089,7 +1089,7 @@ mod impersonated {
         let pki = pki();
         let provider = rustls::crypto::CryptoProvider {
             cipher_suites: vec![rustls::crypto::ring::cipher_suite::TLS13_CHACHA20_POLY1305_SHA256],
-            ..rustls::crypto::ring::default_provider()
+            ..akev_ca::crypto_provider()
         };
         let mut cfg = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
             .with_protocol_versions(&[&rustls::version::TLS13])

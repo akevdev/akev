@@ -112,7 +112,7 @@ fn build_server_config(
     sessions: Arc<dyn StoresServerSessions>,
     fallback: &str,
 ) -> Result<quinn::ServerConfig, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(akev_ca::crypto_provider());
     let mut tls = rustls::ServerConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&rustls::version::TLS13])
         .map_err(|e| format!("QUIC TLS configuration error: {e}"))?

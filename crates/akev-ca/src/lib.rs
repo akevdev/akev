@@ -55,6 +55,17 @@ use x509_parser::certificate::X509Certificate;
 pub use rustls::sign::CertifiedKey;
 pub use storage::{CA_CERT_FILE, CA_KEY_FILE};
 
+/// The rustls crypto provider for every TLS configuration Akev builds: *ring*.
+///
+/// rustls 0.23.48 deprecated `rustls::crypto::ring::default_provider` because ring has no
+/// post-quantum key exchange (X25519MLKEM768 needs aws-lc-rs). Akev still keeps aws-lc-rs out
+/// of the build (see `reqwest` in the workspace Cargo.toml), so the deprecation is allowed
+/// here, in one place; changing the provider later means changing this function.
+pub fn crypto_provider() -> rustls::crypto::CryptoProvider {
+    #[allow(deprecated)]
+    rustls::crypto::ring::default_provider()
+}
+
 use crate::host::LeafName;
 use crate::info::CaDetails;
 use crate::leaf::{LeafCache, LeafIssuer};

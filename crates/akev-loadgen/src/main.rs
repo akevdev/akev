@@ -87,6 +87,9 @@ async fn main() -> anyhow::Result<()> {
     };
 
     // reqwest is built without a crypto provider of its own (see the workspace Cargo.toml).
+    // ring, like the rest of Akev (`akev_ca::crypto_provider`), whose note covers the
+    // deprecation.
+    #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
     let mut builder = reqwest::Client::builder()
         .pool_max_idle_per_host(args.concurrency)

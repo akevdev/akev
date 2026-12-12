@@ -143,13 +143,11 @@ impl rustls::server::ResolvesServerCert for FixedCert {
 async fn spawn_tls_origin() -> SocketAddr {
     let ca = CertificateAuthority::generate().unwrap();
     let key = ca.leaf_for("origin.test").unwrap();
-    let mut cfg = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_cert_resolver(Arc::new(FixedCert(key)));
+    let mut cfg = rustls::ServerConfig::builder_with_provider(Arc::new(akev_ca::crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_cert_resolver(Arc::new(FixedCert(key)));
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
     let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(cfg));
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -298,13 +296,11 @@ async fn https_through_the_tunnel_is_decrypted_with_the_akev_ca() {
             s.ca.cert_der().to_vec(),
         ))
         .unwrap();
-    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let mut cfg = rustls::ClientConfig::builder_with_provider(Arc::new(akev_ca::crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     cfg.alpn_protocols = vec![b"http/1.1".to_vec()];
     let name = rustls_pki_types::ServerName::try_from("origin.test").unwrap();
     let mut tls = tokio::time::timeout(

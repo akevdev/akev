@@ -54,7 +54,7 @@ impl<'a> Handshake<'a> {
     }
 
     async fn run(self) -> Result<(), String> {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(akev_ca::crypto_provider());
         let versions: &[&rustls::SupportedProtocolVersion] = if self.tls12_only {
             &[&rustls::version::TLS12]
         } else {

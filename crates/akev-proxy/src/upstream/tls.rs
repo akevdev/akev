@@ -59,7 +59,7 @@ pub(crate) enum Alpn {
 pub(crate) fn provider() -> Arc<CryptoProvider> {
     static PROVIDER: OnceLock<Arc<CryptoProvider>> = OnceLock::new();
     PROVIDER
-        .get_or_init(|| Arc::new(rustls::crypto::ring::default_provider()))
+        .get_or_init(|| Arc::new(akev_ca::crypto_provider()))
         .clone()
 }
 
@@ -69,7 +69,7 @@ pub(crate) fn provider() -> Arc<CryptoProvider> {
 /// building a reqwest client; repeated calls, or a provider installed earlier, are fine.
 pub fn install_default_crypto_provider() {
     if CryptoProvider::get_default().is_none() {
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = akev_ca::crypto_provider().install_default();
     }
 }
 

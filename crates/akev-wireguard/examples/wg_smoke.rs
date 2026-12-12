@@ -60,12 +60,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let ca = std::fs::read(data_dir.join("ca.pem"))?;
         let mut roots = rustls::RootCertStore::empty();
         roots.add(rustls_pki_types::CertificateDer::from_pem_slice(&ca)?)?;
-        let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
-            rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
+        let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(akev_ca::crypto_provider()))
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
         let t = Instant::now();
         let tcp = client.connect(SocketAddr::new(ip, 443)).await?;
         let name = rustls_pki_types::ServerName::try_from(host.clone())?;

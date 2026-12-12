@@ -200,13 +200,11 @@ async fn tls_without_sni_uses_the_original_ip() {
             proxy.ca.cert_der().to_vec(),
         ))
         .unwrap();
-    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_root_certificates(roots)
-    .with_no_client_auth();
+    let cfg = rustls::ClientConfig::builder_with_provider(Arc::new(akev_ca::crypto_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_root_certificates(roots)
+        .with_no_client_auth();
     // IP server name: no SNI; Akev's certificate must carry the original IP.
     let name = rustls_pki_types::ServerName::IpAddress(upstream.ip().into());
     let mut tls = tokio_rustls::TlsConnector::from(Arc::new(cfg))

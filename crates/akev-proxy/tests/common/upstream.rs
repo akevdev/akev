@@ -363,7 +363,7 @@ pub fn server_config(
     alpn: &[&[u8]],
     client_ca: Option<CertificateDer<'static>>,
 ) -> Arc<rustls::ServerConfig> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(akev_ca::crypto_provider());
     let builder = rustls::ServerConfig::builder_with_provider(provider.clone())
         .with_safe_default_protocol_versions()
         .unwrap();
