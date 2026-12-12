@@ -10,7 +10,13 @@ all-features = true
 # vulnerabilities always do.
 unmaintained = "workspace"
 yanked = "deny"
-ignore = []
+ignore = [
+    # curve25519-dalek 4.1.3 (boringtun → x25519-dalek, WireGuard mode). Only its AVX-512
+    # backend is affected, which 4.x selects only in nightly builds; Akev builds on stable, and
+    # x25519's x-only multiplication is unaffected either way. Drop this once boringtun moves
+    # to curve25519-dalek 5.1.
+    { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend only (nightly builds); Akev builds on stable and uses x25519 only" },
+]
 
 [licenses]
 confidence-threshold = 0.9
