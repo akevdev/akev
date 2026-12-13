@@ -33,7 +33,7 @@ more capable alternative to HTTP Toolkit. It's a Rust workspace plus a TypeScrip
 | `akev-loadgen` | Benchmark load generator (not shipped; `docs/PERFORMANCE.md`). Not a default member: build it with `-p akev-loadgen`. |
 | `desktop/src-tauri` | Tauri 2 desktop shell: runs `akev_api::start` in-process, native window/menus/tray/notifications/file dialogs. |
 | `ui/` | React + TypeScript UI (`docs/DESIGN.md`). Built to `ui/dist`, embedded into `akev-api` via rust-embed. |
-| `fuzz/` | cargo-fuzz targets for the proxy's parsers, the store and the content decoders (its own workspace; the `fuzz` CI job). |
+| `fuzz/` | cargo-fuzz targets for the proxy's parsers, the store's imports (HAR, sessions, Charles, mitmproxy), the content decoders, the filter language and cURL import (its own workspace; the `fuzz` CI job). |
 
 The rest of the repository (brand, packaging, scripts) and where each kind of file goes:
 [CONTRIBUTING.md § Repository layout](../CONTRIBUTING.md#repository-layout).

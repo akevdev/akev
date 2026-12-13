@@ -74,9 +74,19 @@ cargo test --quiet -p akev-api --lib license::tests::canary_key_verifies_in_rele
 perl -0pi -e "s/(\\[workspace\\.package\\]\\nversion = )\"[^\"]*\"/\${1}\"$version\"/" Cargo.toml
 perl -0pi -e "s/\"version\": \"[^\"]*\"/\"version\": \"$version\"/" desktop/src-tauri/tauri.conf.json ui/package.json
 
-for f in Cargo.toml desktop/src-tauri/tauri.conf.json ui/package.json; do
+# server.json (the MCP Registry entry): its version and the Docker image tag it runs.
+perl -0pi -e "s/(\n  \"version\": )\"[^\"]*\"/\${1}\"$version\"/; s/(ghcr\.io\/akevdev\/akev:)[^\"]*/\${1}$version/" server.json
+
+for f in Cargo.toml desktop/src-tauri/tauri.conf.json ui/package.json server.json; do
   grep -q "\"$version\"" "$f" || { echo "Couldn't set the version in $f" >&2; exit 1; }
 done
+grep -q "ghcr.io/akevdev/akev:$version\"" server.json ||
+  { echo "Couldn't set the image tag in server.json" >&2; exit 1; }
+
+# The bug report form suggests the newest version as the answer's example.
+perl -pi -e "s/^(      placeholder: )\d+\.\d+\.\d+(-\d+)?\s*\$/\${1}$version\n/" .github/ISSUE_TEMPLATE/bug.yml
+grep -q "placeholder: $version\$" .github/ISSUE_TEMPLATE/bug.yml ||
+  { echo "Couldn't set the version in .github/ISSUE_TEMPLATE/bug.yml" >&2; exit 1; }
 
 release_date=$(date -u +%Y-%m-%d)
 perl -pi -e "s/(    None => )\"\d{4}-\d{2}-\d{2}\",/\${1}\"$release_date\",/" crates/akev-core/src/lib.rs
@@ -91,8 +101,9 @@ grep -q "^## $version — $release_date" CHANGELOG.md ||
 # Refresh the workspace crates' versions in Cargo.lock (no other dependency changes).
 cargo update --workspace --quiet
 
-git add Cargo.toml Cargo.lock desktop/src-tauri/tauri.conf.json ui/package.json \
-  crates/akev-core/src/lib.rs CHANGELOG.md crates/akev-api/src/revoked.txt
+git add Cargo.toml Cargo.lock desktop/src-tauri/tauri.conf.json ui/package.json server.json \
+  crates/akev-core/src/lib.rs CHANGELOG.md crates/akev-api/src/revoked.txt \
+  .github/ISSUE_TEMPLATE/bug.yml
 git commit --quiet -m "Release v$version"
 git tag -a "v$version" -m "Akev $version"
 echo "Committed and tagged v$version. Push both to build the release:"

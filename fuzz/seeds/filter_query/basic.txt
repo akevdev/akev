@@ -1,0 +1,1 @@
+status:>=400 host:*.example.com -is:websocket

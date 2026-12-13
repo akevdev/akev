@@ -1,0 +1,303 @@
+name: Publish
+
+# Runs when a release is published (not when release.yml makes its draft) and sends it to the
+# channels that don't sync themselves:
+#   - linux-repo: the signed apt and dnf repositories at https://packages.akev.dev, served by
+#     GitHub Pages from akevdev/packages (branch gh-pages);
+#   - aur: the AUR package akev-bin;
+#   - mcp-registry: the MCP Registry entry io.github.akevdev/akev (server.json).
+# Every job checks the release's files against its Sigstore-signed SHA256SUMS first.
+#
+# Run it by hand (Actions → Publish → Run workflow) to redo a channel, or as a dry run that
+# builds and tests everything and publishes nothing (for example on a pre-release).
+# Pre-releases are never published. See docs/RELEASING.md.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, e.g. v0.1.4 (empty for the latest release)
+        type: string
+        default: ''
+      channel:
+        description: Channel
+        type: choice
+        options: [all, linux-repo, aur, mcp-registry]
+        default: all
+      dry_run:
+        description: Dry run (build and test, publish nothing)
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish
+  cancel-in-progress: false
+
+env:
+  GH_REPO: ${{ github.repository }}
+
+defaults:
+  run:
+    shell: bash # with pipefail
+
+jobs:
+  release:
+    name: Release
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      version: ${{ steps.release.outputs.version }}
+      publish: ${{ steps.release.outputs.publish }}
+      channel: ${{ steps.release.outputs.channel }}
+    steps:
+      - name: Release to publish
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_TAG: ${{ github.event.release.tag_name || inputs.tag }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+          CHANNEL: ${{ inputs.channel || 'all' }}
+        run: |
+          tag=${IN_TAG:-$(gh release view --json tagName --jq .tagName)}
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] || { echo "::error::'$tag' is not a vX.Y.Z tag"; exit 1; }
+          read -r draft pre < <(gh release view "$tag" --json isDraft,isPrerelease --jq '"\(.isDraft) \(.isPrerelease)"')
+          [ "$draft" = false ] || { echo "::error::$tag is still a draft: publish it first"; exit 1; }
+          publish=true
+          [ "$DRY_RUN" = true ] && publish=false
+          if [ "$pre" = true ] && [ "$publish" = true ]; then
+            echo "::error::$tag is a pre-release: those only get a dry run"; exit 1
+          fi
+          printf '%s\n' "tag=$tag" "version=${tag#v}" "publish=$publish" "channel=$CHANNEL" | tee -a "$GITHUB_OUTPUT"
+          echo "**$tag**: $([ "$publish" = true ] && echo publishing || echo dry run) ($CHANNEL)" >> "$GITHUB_STEP_SUMMARY"
+
+  linux-repo:
+    name: apt and dnf repositories
+    needs: release
+    if: contains(fromJSON('["all", "linux-repo"]'), needs.release.outputs.channel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release.outputs.tag }}
+      PUBLISH: ${{ needs.release.outputs.publish }}
+      # How many published releases the repositories keep; apt and dnf can go back to them.
+      KEEP: 3
+    steps:
+      - uses: actions/checkout@v7
+      - uses: sigstore/cosign-installer@v4.1.3
+      - name: Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dpkg-dev apt-utils createrepo-c rpm
+      - name: Packages of the latest releases
+        run: |
+          # The newest $KEEP published releases, plus the one asked for (a pre-release in a
+          # dry run, or an older release redone by hand).
+          { echo "$TAG"
+            gh release list --limit 50 --json tagName,isDraft,isPrerelease \
+              --jq '.[] | select((.isDraft or .isPrerelease) | not) | .tagName' | sort -rV | head -n "$KEEP"
+          } | sort -urV > "$RUNNER_TEMP/tags"
+          mapfile -t tags < "$RUNNER_TEMP/tags"
+          echo "Releases: ${tags[*]}"
+          db=$(mktemp -d)
+          rpmkeys --dbpath "$db" --import packaging/linux/akev.asc
+          newest=${tags[0]}
+          rpm_newest=
+          mkdir dist
+          for t in "${tags[@]}"; do
+            d="$RUNNER_TEMP/dl/$t"
+            mkdir -p "$d"
+            gh release download "$t" -D "$d" -p '*.deb' -p '*.rpm' -p SHA256SUMS -p SHA256SUMS.sigstore.json
+            cosign verify-blob --bundle "$d/SHA256SUMS.sigstore.json" \
+              --certificate-identity-regexp '^https://github.com/akevdev/akev/' \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com "$d/SHA256SUMS"
+            (cd "$d" && for f in *.deb *.rpm; do awk -v f="$f" '$2 == f' SHA256SUMS | sha256sum -c --strict -; done)
+            cp "$d"/*.deb dist/
+            # dnf checks each package's signature (gpgcheck): unsigned ones (before 0.1.4) stay out.
+            signed=1
+            for f in "$d"/*.rpm; do
+              rpmkeys --dbpath "$db" -K "$f" | grep -q ': digests signatures OK$' || signed=0
+            done
+            if [ "$signed" = 1 ]; then
+              cp "$d"/*.rpm dist/
+              rpm_newest=${rpm_newest:-$t}
+            elif [ "$t" = "$newest" ] && [ "$PUBLISH" = true ]; then
+              echo "::error::$t's .rpm packages aren't signed with packaging/linux/akev.asc"; exit 1
+            else
+              echo "::notice::$t's .rpm packages aren't signed with packaging/linux/akev.asc: not in the dnf repository"
+            fi
+          done
+          ls -l dist
+          { echo "NEWEST=${newest#v}"; echo "RPM_NEWEST=${rpm_newest#v}"; } >> "$GITHUB_ENV"
+      - name: Build the repositories
+        env:
+          LINUX_REPO_GPG_KEY: ${{ secrets.LINUX_REPO_GPG_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.LINUX_REPO_GPG_PASSPHRASE }}
+        run: |
+          [ -n "$LINUX_REPO_GPG_KEY" ] || { echo "::error::no LINUX_REPO_GPG_KEY secret (docs/RELEASING.md)"; exit 1; }
+          GNUPGHOME=$(mktemp -d)
+          export GNUPGHOME
+          gpg --batch --quiet --pinentry-mode loopback --passphrase-fd 3 --import <<<"$LINUX_REPO_GPG_KEY" 3<<<"$GPG_PASSPHRASE"
+          fpr=$(gpg --show-keys --with-colons packaging/linux/akev.asc | awk -F: '$1 == "fpr" {print $10; exit}')
+          gpg --list-secret-keys "$fpr" >/dev/null 2>&1 ||
+            { echo "::error::LINUX_REPO_GPG_KEY isn't the key in packaging/linux/akev.asc ($fpr)"; exit 1; }
+          scripts/linux-repos.sh dist site "$fpr"
+          # GitHub Pages: the custom domain, no Jekyll, and a page for people who open the address.
+          echo packages.akev.dev > site/CNAME
+          touch site/.nojekyll
+          cat > site/index.html <<'HTML'
+          <!doctype html>
+          <meta charset="utf-8">
+          <title>Akev packages</title>
+          <meta http-equiv="refresh" content="0; url=https://akev.dev/download/">
+          <p>The apt and dnf repositories of <a href="https://akev.dev/download/">Akev</a>.</p>
+          HTML
+          du -sh site
+          # GitHub Pages sites are limited to 1 GB.
+          [ "$(du -sm site | cut -f1)" -lt 900 ] || { echo "::error::the repositories are close to the 1 GB Pages limit: lower KEEP"; exit 1; }
+      - name: Install from the repositories (Ubuntu, Debian, Fedora)
+        run: scripts/linux-repos-test.sh site "$NEWEST" "$RPM_NEWEST"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-repo-metadata
+          path: |
+            site
+            !site/**/*.deb
+            !site/**/*.rpm
+          retention-days: 7
+      - name: Deploy to packages.akev.dev
+        if: env.PUBLISH == 'true'
+        env:
+          DEPLOY_KEY: ${{ secrets.PACKAGES_DEPLOY_KEY }}
+        run: |
+          [ -n "$DEPLOY_KEY" ] || { echo "::error::no PACKAGES_DEPLOY_KEY secret (docs/RELEASING.md)"; exit 1; }
+          mkdir -p ~/.ssh
+          # github.com's host key, from https://api.github.com/meta
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" > ~/.ssh/known_hosts
+          install -m 600 /dev/stdin ~/.ssh/packages <<<"$DEPLOY_KEY"
+          cd site
+          git init -q -b gh-pages
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "akev $NEWEST"
+          # A single commit, force-pushed: old packages don't pile up in the repository's history.
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/packages -o IdentitiesOnly=yes" \
+            git push --force git@github.com:akevdev/packages.git gh-pages
+          echo "Deployed to https://packages.akev.dev (GitHub Pages takes a minute)" >> "$GITHUB_STEP_SUMMARY"
+
+  aur:
+    name: AUR (akev-bin)
+    needs: release
+    if: contains(fromJSON('["all", "aur"]'), needs.release.outputs.channel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.release.outputs.tag }}
+      VERSION: ${{ needs.release.outputs.version }}
+      PUBLISH: ${{ needs.release.outputs.publish }}
+    steps:
+      - uses: sigstore/cosign-installer@v4.1.3
+      - name: PKGBUILD from the release
+        run: |
+          d="$RUNNER_TEMP/dl"
+          gh release download "$TAG" -D "$d" -p "akev-$VERSION-packaging.zip" -p SHA256SUMS -p SHA256SUMS.sigstore.json
+          cosign verify-blob --bundle "$d/SHA256SUMS.sigstore.json" \
+            --certificate-identity-regexp '^https://github.com/akevdev/akev/' \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com "$d/SHA256SUMS"
+          (cd "$d" && awk -v f="akev-$VERSION-packaging.zip" '$2 == f' SHA256SUMS | sha256sum -c --strict -)
+          unzip -q "$d/akev-$VERSION-packaging.zip" aur/PKGBUILD -d "$d/rendered"
+          mkdir pkg
+          cp "$d/rendered/aur/PKGBUILD" pkg/
+      # makepkg downloads the x86_64 archive and checks it against the PKGBUILD; namcap's
+      # errors fail the job (its warnings about x86_64 in source URLs are expected for -bin).
+      - name: Build, install and check (makepkg, namcap)
+        run: |
+          docker run --rm -v "$PWD/pkg:/pkg" docker.io/library/archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm --needed namcap >/dev/null
+            useradd -m builder
+            chown -R builder /pkg
+            su builder -c "cd /pkg && makepkg --printsrcinfo > .SRCINFO && makepkg --noconfirm"
+            pacman -U --noconfirm /pkg/*.pkg.tar.zst >/dev/null
+            akev --version
+            test -s /usr/share/bash-completion/completions/akev
+            test -s /usr/share/zsh/site-functions/_akev
+            test -s /usr/share/fish/vendor_completions.d/akev.fish
+            su builder -c "cd /pkg && namcap PKGBUILD *.pkg.tar.zst" | tee /tmp/namcap.txt
+            if grep " E: " /tmp/namcap.txt; then exit 1; fi'
+          cat pkg/.SRCINFO
+      - name: Push to the AUR
+        if: env.PUBLISH == 'true'
+        env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: |
+          [ -n "$AUR_SSH_KEY" ] || { echo "::error::no AUR_SSH_KEY secret (docs/RELEASING.md)"; exit 1; }
+          mkdir -p ~/.ssh
+          # aur.archlinux.org's host key (SHA256:RFzBCUItH9LZS0cKB5UE6ceAYhBD5C8GeOBip8Z11+4, listed on
+          # https://aur.archlinux.org).
+          echo "aur.archlinux.org ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEuBKrPzbawxA/k2g6NcyV5jmqwJ2s+zpgZGZ7tpLIcN" > ~/.ssh/known_hosts
+          install -m 600 /dev/stdin ~/.ssh/aur <<<"$AUR_SSH_KEY"
+          export GIT_SSH_COMMAND="ssh -i $HOME/.ssh/aur -o IdentitiesOnly=yes"
+          # The first push creates the package; the AUR only takes the master branch.
+          git clone -q ssh://aur@aur.archlinux.org/akev-bin.git aur
+          cp pkg/PKGBUILD pkg/.SRCINFO aur/
+          cd aur
+          git symbolic-ref HEAD refs/heads/master
+          git add PKGBUILD .SRCINFO
+          if git diff --cached --quiet; then echo "akev-bin is already at $VERSION"; exit 0; fi
+          git -c user.name=Akev -c user.email=support@akev.dev commit -q -m "akev $VERSION"
+          git push origin master
+          echo "Pushed: https://aur.archlinux.org/packages/akev-bin" >> "$GITHUB_STEP_SUMMARY"
+
+  mcp-registry:
+    name: MCP Registry
+    needs: release
+    if: contains(fromJSON('["all", "mcp-registry"]'), needs.release.outputs.channel)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # mcp-publisher login github-oidc: the io.github.akevdev/ namespace
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      PUBLISH: ${{ needs.release.outputs.publish }}
+      # mcp-publisher, from https://github.com/modelcontextprotocol/registry/releases
+      MCP_PUBLISHER: v1.8.27
+      MCP_PUBLISHER_SHA256: a3cf5c66cc4c3fedaff7734482a6b3d043c8a420c5fa2726768e5c6d71fdd48b
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+      - name: server.json is this release's
+        run: |
+          jq -e --arg v "$VERSION" '.version == $v and .packages[0].identifier == "ghcr.io/akevdev/akev:\($v)"' server.json ||
+            { echo "::error::server.json isn't at $VERSION (scripts/release.sh sets it)"; exit 1; }
+      # The registry checks the image's label; clients run the command in server.json.
+      - name: The image answers as an MCP server
+        run: |
+          image=$(jq -r '.packages[0].identifier' server.json)
+          docker pull -q "$image"
+          label=$(docker inspect --format '{{ index .Config.Labels "io.modelcontextprotocol.server.name" }}' "$image")
+          [ "$label" = "$(jq -r .name server.json)" ] || { echo "::error::$image is labelled '$label'"; exit 1; }
+          init='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"publish-check","version":"0"}}}'
+          echo "$init" | timeout 120 docker run -i --rm "$image" mcp --proxy-bind 0.0.0.0 > "$RUNNER_TEMP/reply"
+          jq -ce 'select(.id == 1) | .result.serverInfo' "$RUNNER_TEMP/reply"
+      - name: mcp-publisher
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/mcp-publisher.tar.gz" \
+            "https://github.com/modelcontextprotocol/registry/releases/download/$MCP_PUBLISHER/mcp-publisher_linux_amd64.tar.gz"
+          echo "$MCP_PUBLISHER_SHA256  $RUNNER_TEMP/mcp-publisher.tar.gz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/mcp-publisher.tar.gz" -C "$RUNNER_TEMP" mcp-publisher
+          "$RUNNER_TEMP/mcp-publisher" validate
+      - name: Publish
+        if: env.PUBLISH == 'true'
+        run: |
+          "$RUNNER_TEMP/mcp-publisher" login github-oidc
+          "$RUNNER_TEMP/mcp-publisher" publish
+          echo "Published: https://registry.modelcontextprotocol.io/v0/servers?search=io.github.akevdev/akev" >> "$GITHUB_STEP_SUMMARY"

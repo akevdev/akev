@@ -1,0 +1,1 @@
+curl -X POST 'https://api.example.com/v1/items?x=1' -H 'Content-Type: application/json' -H 'Authorization: Bearer abc' --data-raw '{"name":"a","n":1}' --compressed

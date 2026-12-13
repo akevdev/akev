@@ -24,6 +24,8 @@ akev-proxy = { path = "../crates/akev-proxy", features = ["fuzzing"] }
 akev-store = { path = "../crates/akev-store" }
 akev-content = { path = "../crates/akev-content" }
 akev-core = { path = "../crates/akev-core" }
+akev-filter = { path = "../crates/akev-filter" }
+akev-codegen = { path = "../crates/akev-codegen" }
 
 # Its own workspace: never built by `cargo build` / `cargo test` at the repository root.
 [workspace]
@@ -77,6 +79,27 @@ bench = false
 [[bin]]
 name = "content_decoders"
 path = "fuzz_targets/content_decoders.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "filter_query"
+path = "fuzz_targets/filter_query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "curl_import"
+path = "fuzz_targets/curl_import.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "session_import"
+path = "fuzz_targets/session_import.rs"
 test = false
 doc = false
 bench = false

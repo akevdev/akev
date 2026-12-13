@@ -193,14 +193,17 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf cmake clang libclang-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libayatana-appindicator3-dev patchelf cmake clang libclang-dev rpm
       - name: macOS dependencies
         if: runner.os == 'macOS'
         run: brew list cmake >/dev/null 2>&1 || brew install cmake
       # BoringSSL needs NASM (x64 assembly) and libclang (bindings) on Windows.
       - name: Windows dependencies
         if: runner.os == 'Windows'
-        uses: ilammy/setup-nasm@v1
+        shell: bash
+        run: |
+          choco install nasm --no-progress -y
+          echo "C:\\Program Files\\NASM" >> "$GITHUB_PATH"
       - name: libclang (Windows)
         if: runner.os == 'Windows'
         shell: bash
@@ -282,6 +285,24 @@ jobs:
             echo "::warning::No updater signing key: no update packages (installed apps won't see this release)"
           fi
 
+      # The apt/dnf repository key (packages.akev.dev, public half in packaging/linux/akev.asc).
+      # Tauri signs the .rpm with it before the updater signature is made, so both cover the
+      # same bytes; dnf (gpgcheck) and RPM 6 refuse unsigned packages.
+      - name: RPM signing
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          LINUX_REPO_GPG_KEY: ${{ secrets.LINUX_REPO_GPG_KEY }}
+          LINUX_REPO_GPG_PASSPHRASE: ${{ secrets.LINUX_REPO_GPG_PASSPHRASE }}
+        run: |
+          if [ -n "$LINUX_REPO_GPG_KEY" ]; then
+            { echo "TAURI_SIGNING_RPM_KEY<<EOF"; echo "$LINUX_REPO_GPG_KEY"; echo "EOF"; } >> "$GITHUB_ENV"
+            [ -z "$LINUX_REPO_GPG_PASSPHRASE" ] || echo "TAURI_SIGNING_RPM_KEY_PASSPHRASE=$LINUX_REPO_GPG_PASSPHRASE" >> "$GITHUB_ENV"
+            echo "RPM_SIGNED=1" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No Linux repository key: the .rpm packages are unsigned and can't go into the dnf repository"
+          fi
+
       - name: Desktop app
         working-directory: desktop/src-tauri
         shell: bash
@@ -345,7 +366,16 @@ jobs:
             # The .sig files are updater signatures (made when TAURI_SIGNING_PRIVATE_KEY is set);
             # each installer type updates itself from its own kind of package.
             Linux)   cp "$BUNDLE"/deb/*.deb "$BUNDLE"/deb/*.deb.sig "$BUNDLE"/rpm/*.rpm "$BUNDLE"/rpm/*.rpm.sig \
-                        "$BUNDLE"/appimage/*.AppImage "$BUNDLE"/appimage/*.AppImage.sig dist/ ;;
+                        "$BUNDLE"/appimage/*.AppImage "$BUNDLE"/appimage/*.AppImage.sig dist/
+                     if [ "${RPM_SIGNED:-}" = 1 ]; then
+                       # Signed with the key users import (not just any key in the secret).
+                       db=$(mktemp -d)
+                       rpmkeys --dbpath "$db" --import packaging/linux/akev.asc
+                       for f in dist/*.rpm; do
+                         rpmkeys --dbpath "$db" -K "$f" | tee /dev/stderr | grep -q ': digests signatures OK$' ||
+                           { echo "::error::$(basename "$f") isn't signed with packaging/linux/akev.asc"; exit 1; }
+                       done
+                     fi ;;
             macOS)   cp "$BUNDLE"/dmg/*.dmg dist/
                      # COPYFILE_DISABLE: no AppleDouble (._*) files inside the signed bundle.
                      if [ -f "$BUNDLE/macos/Akev.app.tar.gz" ]; then
@@ -452,14 +482,52 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/akev"
           tags=(-t "$image:$VERSION" -t "$image:${VERSION%.*}")
           case "$VERSION" in *-*) ;; *) tags+=(-t "$image:latest");; esac
-          docker buildx imagetools create "${tags[@]}" $(printf "$image@sha256:%s " *)
+          # The MCP Registry matches server.json's name with the image's label (Dockerfile);
+          # the multi-arch index carries it too, as an annotation.
+          docker buildx imagetools create "${tags[@]}" \
+            --annotation "index:io.modelcontextprotocol.server.name=io.github.akevdev/akev" \
+            $(printf "$image@sha256:%s " *)
           docker buildx imagetools inspect "$image:$VERSION"
 
   # In its own workflow so it can also be run by hand for a release whose packages are already
   # uploaded (when this job failed, or its files need redoing).
+  # The tag sits on the "Release vX.Y.Z" commit, whose ci.yml run starts at the same time as
+  # this workflow: wait for it, alongside the builds. Checksums (and so latest.json, which makes
+  # installed apps see the release) only run once it has passed.
+  ci-gate:
+    name: CI passed on this commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    permissions:
+      actions: read
+    steps:
+      - name: Wait for ci.yml on the tagged commit
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in $(seq 1 140); do
+            run=$(gh run list --workflow ci.yml --commit "$GITHUB_SHA" --event push --limit 1 \
+              --json status,conclusion,url --jq '.[0] // empty')
+            if [ -z "$run" ] && [ "$i" -gt 10 ]; then
+              echo "::error::ci.yml never ran on $GITHUB_SHA: push the commit to main with the tag"
+              exit 1
+            fi
+            if [ -n "$run" ] && [ "$(jq -r .status <<<"$run")" = completed ]; then
+              conclusion=$(jq -r .conclusion <<<"$run")
+              url=$(jq -r .url <<<"$run")
+              if [ "$conclusion" = success ]; then echo "CI passed: $url"; exit 0; fi
+              echo "::error::CI on $GITHUB_SHA ended with '$conclusion': $url"
+              exit 1
+            fi
+            sleep 60
+          done
+          echo "::error::ci.yml didn't finish on $GITHUB_SHA within 140 minutes"
+          exit 1
+
   checksums:
     name: Checksums
-    needs: [prepare, package]
+    needs: [prepare, package, ci-gate]
     uses: ./.github/workflows/release-checksums.yml
     with:
       version: ${{ needs.prepare.outputs.version }}

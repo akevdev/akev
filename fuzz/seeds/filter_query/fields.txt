@@ -1,0 +1,1 @@
+model:claude* provider:anthropic,openai has:note duration:>1s size:<10kb version:h3

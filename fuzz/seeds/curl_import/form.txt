@@ -1,0 +1,1 @@
+curl -u user:pass -b 'sid=1; theme=dark' -A 'agent/1' --data-urlencode 'q=a b' -F 'file=@photo.jpg' -F 'k=v' http://localhost:8080/upload

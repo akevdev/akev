@@ -1,0 +1,3 @@
+curl 'https://example.com/' \
+  -H $'X-Quoted: a\'b' \
+  --http2 -k -L --max-time 5

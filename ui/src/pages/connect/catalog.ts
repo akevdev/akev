@@ -4,7 +4,8 @@
  *
  * The daemon owns the list (ids: chrome, chromium, brave, edge, opera, vivaldi, arc, firefox,
  * firefox-developer, firefox-nightly, librewolf, zen, fresh-terminal, existing-terminal,
- * android-adb, docker, system-proxy, electron, manual, ios — the mock adds a few aliases).
+ * android-adb, ios, ios-simulator, docker, system-proxy, electron, jvm, transparent-linux,
+ * wireguard, manual — the mock adds a few aliases).
  * Everything here is defensive: unknown ids fall back to a generic card/panel.
  */
 

@@ -52,18 +52,22 @@ Release builds trust the production licence-signing key: its public half is comm
 - **Custody.** The signing seed and `ACCOUNT_SECRET` belong in the hosting provider's secret
   store and one offline backup (a password manager), not in a plaintext file on a laptop.
 
-When the workflow finishes (about 30–40 minutes), open **Releases**, check the draft (the
-notes are generated from the commits since the last release; edit them freely) and press
-**Publish release**. If a job fails, fix it and re-run the workflow for the same tag: uploads
-replace the existing files. A re-run uses the workflow files as they were at the tag, so a
-fix to the workflow itself doesn't reach it.
+When the workflow finishes (about 30–40 minutes), open **Releases**, check the draft (its
+notes are this version's section of `CHANGELOG.md`; edit them freely) and press
+**Publish release**. Publishing starts the [publish workflow](#the-publish-workflow): the
+apt and dnf repositories, the AUR and the MCP Registry. If a job fails, fix it and re-run the
+workflow for the same tag: uploads replace the existing files. A re-run uses the workflow
+files as they were at the tag, so a fix to the workflow itself doesn't reach it.
 
-Publish only when every job is green. The last one, **Checksums**, writes `SHA256SUMS`, its
-Sigstore bundle, the SBOM, the package-manager zip and `latest.json`. A published release
-without `latest.json` breaks update checks for every installed app, because they fetch it
-from the latest release. That job is its own workflow, `release-checksums.yml`. If it fails
-(or its files need redoing), fix it on `main` and run it for the tag. It takes the packages
-already attached to the release and replaces its own files there, even on a published release:
+Publish only when every job is green. **CI passed on this commit** waits for `ci.yml` on
+the tagged commit (it starts when you push) and fails if it fails. The last job,
+**Checksums**, waits for it, then writes `SHA256SUMS`, its Sigstore bundle, the SBOM, the
+package-manager zip and `latest.json`. A published release without `latest.json` breaks
+update checks for every installed app, because they fetch it from the latest release.
+
+Checksums is its own workflow, `release-checksums.yml`. If it fails (or its files need
+redoing), fix it on `main` and run it for the tag. It takes the packages already attached to
+the release and replaces its own files there, even on a published release:
 
 ```sh
 gh workflow run release-checksums.yml -f tag=vX.Y.Z
@@ -127,6 +131,35 @@ when these repository secrets exist:
 Without them the installers are unsigned and SmartScreen warns ("Windows protected your PC" →
 *More info* → *Run anyway*).
 
+### Linux packages (the repository key)
+
+One OpenPGP key signs the apt and dnf repositories at `packages.akev.dev` and every `.rpm`
+(from 0.1.4): RSA 4096, because older apt and rpm can't check newer key types, user ID
+`Akev Packages <support@akev.dev>`, no expiry. Its fingerprint:
+
+```
+59F4 3832 B047 F454 381B  5F66 0BB7 B4B9 E1F9 D463
+```
+
+- **Public key.** Committed as `packaging/linux/akev.asc`. The release workflow checks every
+  `.rpm` against it. The publish workflow refuses a secret key that doesn't match it, and
+  serves it as `packages.akev.dev/akev.asc` (and `akev.gpg`).
+- **Secret key.** The key (passphrase-protected), its passphrase and a revocation certificate
+  are in `~/.config/akev/linux-repo/` and `~/.config/akev/linux-repo.env`. Add `secret.asc` as
+  the `LINUX_REPO_GPG_KEY` secret and the passphrase as `LINUX_REPO_GPG_PASSPHRASE`. Keep all
+  three in a password manager and an offline copy, then delete the files.
+
+Tauri signs each `.rpm` with it (`TAURI_SIGNING_RPM_KEY`) before making the updater signature,
+so both signatures cover the same bytes. Without the secrets the `.rpm` files are unsigned
+(the workflow warns), and the publish workflow can't update the repositories.
+
+**If the key leaks or is lost**, make a new one (`gpg --quick-gen-key "Akev Packages
+<support@akev.dev>" rsa4096 sign never`). Replace `packaging/linux/akev.asc` and the secrets,
+publish, and tell users (release notes, website) to fetch the key again with the
+[setup commands](#installing-from-the-apt-and-dnf-repositories). Their copy of the old key
+keeps trusting whatever it signed, so after a leak, publishing the revocation certificate
+isn't enough on its own.
+
 ### In-app updates
 
 The desktop app updates itself from `latest.json` on the latest GitHub release
@@ -149,8 +182,9 @@ for `<os>-<arch>-<installer>` in `latest.json` (`linux-x86_64-rpm`, `windows-x86
 and then `<os>-<arch>` (AppImage, NSIS setup, macOS `.app`). If a `.deb` or `.rpm` install
 fell back to the AppImage, it would fail with "invalid updater binary format". So every
 package type needs its `.sig`, and the checksums job fails if one is missing. The app
-upgrades an RPM itself with `pkexec rpm -U --nosignature`: RPM 6 (Fedora 43+) refuses
-packages without an OpenPGP signature, and the updater signature has already been checked.
+upgrades an RPM itself with `pkexec rpm -U --nosignature`. The updater signature has already
+been checked, and RPM 6 (Fedora 43+) would otherwise refuse the package unless the repository
+key happens to be imported (RPMs before 0.1.4 aren't signed at all).
 
 The CLI and browser UI only *check* (`GET /api/update`, `akev update`): users install with
 their package manager or the download.
@@ -166,19 +200,90 @@ licence type must be added to both `deny.toml` and `packaging/notices/about.toml
 ## Package managers
 
 The release's `akev-<version>-packaging.zip` holds the manifests from `packaging/`, filled in
-with that release's checksums (`scripts/package-manifests.sh`). The Homebrew tap and the Scoop
-bucket pick them up by themselves: their `sync` workflow copies the latest release's files every
-6 hours (after checking the zip against the signed `SHA256SUMS`), then tests them. So fix a
-formula, cask or Scoop manifest here in `packaging/`: an edit made only in the tap or bucket is
-overwritten by the next release. The other channels are published by hand:
+with that release's checksums (`scripts/package-manifests.sh`). Fix a manifest here in
+`packaging/`, never only in the channel: the next release overwrites it.
 
-| Channel | File | How |
+| Channel | File | How it's published |
 |---|---|---|
-| Homebrew | `homebrew/akev.rb` (CLI), `homebrew/akev-desktop.rb` (cask) | automatic: the `akevdev/homebrew-tap` sync (`brew install akevdev/tap/akev`); later submit to homebrew-core/cask once eligible |
-| winget | `winget/*.yaml` (schema 1.12) | PR to `microsoft/winget-pkgs` under `manifests/a/Akev/Akev/<version>/` (or `wingetcreate submit`) |
-| Scoop | `scoop/akev.json` | automatic: the `akevdev/scoop-bucket` sync (`scoop install akev/akev`) |
-| AUR | `aur/PKGBUILD` | push to `ssh://aur@aur.archlinux.org/akev-bin.git` with a fresh `.SRCINFO` (`makepkg --printsrcinfo > .SRCINFO`; without Arch, run makepkg and namcap in the `archlinux` container image as a non-root user) |
-| apt / dnf | the release's `.deb` / `.rpm` | `scripts/linux-repos.sh dist out <gpg key>` builds signed repositories to upload to a static host (e.g. `packages.akev.dev`) |
+| Homebrew | `homebrew/akev.rb` (CLI), `homebrew/akev-desktop.rb` (cask) | the `akevdev/homebrew-tap` sync workflow, every 6 hours (`brew install akevdev/tap/akev`); later homebrew-core/cask once eligible |
+| Scoop | `scoop/akev.json` | the `akevdev/scoop-bucket` sync workflow, every 6 hours (`scoop install akev/akev`) |
+| apt / dnf | the release's `.deb` and `.rpm` (the desktop app) | the publish workflow |
+| AUR | `aur/PKGBUILD` (`akev-bin`: the CLI with shell completions) | the publish workflow |
+| MCP Registry | `server.json` (its version is set by `scripts/release.sh`) | the publish workflow |
+| winget | `winget/*.yaml` (schema 1.12) | by hand: a PR to `microsoft/winget-pkgs` under `manifests/a/Akev/Akev/<version>/` (or `wingetcreate submit`) |
+
+The tap and the bucket check the zip against the signed `SHA256SUMS` before copying it, then
+test the result.
+
+### The publish workflow
+
+Publishing a release starts `.github/workflows/publish.yml` (pre-releases are skipped). Each
+job checks the release's files against its signed `SHA256SUMS` and tests the result before it
+publishes anything:
+
+- **apt and dnf** (`linux-repo`):
+  1. Takes the `.deb` and `.rpm` packages of the last three releases. An `.rpm` that isn't
+     signed with the repository key is left out, which means every release before 0.1.4.
+  2. Builds signed repositories with `scripts/linux-repos.sh`.
+  3. Installs Akev from them in clean Ubuntu 22.04, Debian 13 and Fedora containers
+     (`scripts/linux-repos-test.sh`).
+  4. Force-pushes them as a single commit to the `gh-pages` branch of `akevdev/packages`,
+     which GitHub Pages serves as `packages.akev.dev`.
+- **AUR** (`aur`): builds `akev-bin` with `makepkg` in an Arch container, installs it and runs
+  `namcap`. Then it pushes `PKGBUILD` and `.SRCINFO` to
+  `ssh://aur@aur.archlinux.org/akev-bin.git`.
+- **MCP Registry** (`mcp-registry`):
+  1. Checks that `server.json` names this version.
+  2. Checks that the image's `io.modelcontextprotocol.server.name` label matches.
+  3. Checks that the image answers an MCP `initialize`.
+  4. Runs `mcp-publisher publish`, logged in with GitHub OIDC. The `io.github.akevdev/`
+     namespace needs no secret.
+
+Publish the draft only after Checksums has finished: the jobs need `SHA256SUMS`. To redo a
+channel, or to try the workflow, run it by hand (**Actions → Publish → Run workflow**: tag,
+channel, dry run). A dry run does everything except publish, and it is the only way a
+pre-release runs:
+
+```sh
+gh workflow run publish.yml -f tag=v0.2.0-1                                # dry run (the default)
+gh workflow run publish.yml -f tag=v0.2.0 -f channel=aur -f dry_run=false  # publish one channel
+```
+
+It needs these repository secrets:
+
+| Secret | Value |
+|---|---|
+| `LINUX_REPO_GPG_KEY`, `LINUX_REPO_GPG_PASSPHRASE` | the [repository key](#linux-packages-the-repository-key) |
+| `PACKAGES_DEPLOY_KEY` | private half of an SSH key whose public half is a deploy key, with write access, on `akevdev/packages` |
+| `AUR_SSH_KEY` | private half of an SSH key registered on the AUR account that maintains `akev-bin` |
+
+`packages.akev.dev` is a public repository, `akevdev/packages`, with GitHub Pages serving
+the root of its `gh-pages` branch:
+- the custom domain is `packages.akev.dev`, with HTTPS enforced;
+- the DNS record is `packages CNAME akevdev.github.io` at Cloudflare, *DNS only* (proxied, it
+  would break GitHub's certificate).
+
+Pages sites are limited to 1 GB: three releases take about 250 MB, and the job stops at
+900 MB.
+
+### Installing from the apt and dnf repositories
+
+The commands for users (they belong on the website's download page):
+
+```sh
+# Debian, Ubuntu and derivatives
+curl -fsSL https://packages.akev.dev/akev.gpg | sudo tee /usr/share/keyrings/akev.gpg >/dev/null
+echo "deb [signed-by=/usr/share/keyrings/akev.gpg] https://packages.akev.dev/apt stable main" |
+  sudo tee /etc/apt/sources.list.d/akev.list
+sudo apt update && sudo apt install akev
+
+# Fedora, RHEL and derivatives
+sudo curl -fsSLo /etc/yum.repos.d/akev.repo https://packages.akev.dev/rpm/akev.repo
+sudo dnf install akev
+```
+
+The package is the desktop app (`akev-desktop`), for x64 and Arm64. Updates then come with
+the system's other updates, and the app's own updater keeps working too.
 
 **Not offered:**
 - **Flatpak / Flathub.** The sandbox would stop Akev from launching browsers and terminals,
@@ -200,6 +305,7 @@ meet in a few places, all by hand:
 | README screenshots | `docs/screenshots/*.png` | made by `scripts/screenshots.ts --format png --scale 1 --out ../akev/docs/screenshots` |
 | Version | `Cargo.toml`, `tauri.conf.json`, `ui/package.json` (set by `scripts/release.sh`) | `lib/site.ts` (`version`): update it after each release |
 | Release file names | `.github/workflows/release.yml` | `lib/downloads.ts` |
+| apt / dnf setup commands | [Installing from the apt and dnf repositories](#installing-from-the-apt-and-dnf-repositories) | the download page |
 | Pro feature ids | `crates/akev-core/src/license.rs` | `ProFeature` in `lib/plans.ts` |
 | Brand icon | `brand/akev-icon.svg`, `ui/public/favicon.svg` | copies in `public/brand/akev-icon.svg` and `app/icon.svg` |
 | Changelog | `CHANGELOG.md` | `content/changelog.md` (longer, for users) |
@@ -211,5 +317,4 @@ of realistic requests through a running proxy, for demos and manual QA.
 
 ## Not automated yet
 
-* **Package manager submissions** (see above): the winget PR and the AUR push are by hand (the
-  tap and bucket sync themselves).
+* **winget**: the PR to `microsoft/winget-pkgs` is by hand (see [Package managers](#package-managers)).

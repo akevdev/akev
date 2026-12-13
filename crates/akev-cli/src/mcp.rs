@@ -35,6 +35,15 @@ pub struct McpArgs {
     /// --mcp-allow-path`).
     #[arg(long = "allow-path", alias = "mcp-allow-path", value_name = "DIR")]
     pub allow_path: Vec<PathBuf>,
+    /// Proxy port of the embedded instance (default: from settings, 8000; the next free port
+    /// is used if busy). A running daemon keeps its own.
+    #[arg(long, value_name = "PORT")]
+    pub proxy_port: Option<u16>,
+    /// Proxy bind address of the embedded instance (default: from settings, 127.0.0.1). In a
+    /// container, `0.0.0.0` lets the host's programs use the proxy through a published port.
+    /// A running daemon keeps its own.
+    #[arg(long, value_name = "ADDR")]
+    pub proxy_bind: Option<String>,
 }
 
 enum Backend {
@@ -133,6 +142,11 @@ pub async fn run(args: McpArgs, global: &GlobalArgs) -> anyhow::Result<ExitCode>
                     "[akev mcp] --reveal-secrets has no effect on a running daemon; start it with `akev start --mcp-reveal-secrets`"
                 );
             }
+            if args.proxy_port.is_some() || args.proxy_bind.is_some() {
+                eprintln_safe!(
+                    "[akev mcp] --proxy-port and --proxy-bind have no effect on a running daemon; it keeps its own proxy address"
+                );
+            }
             Backend::Remote(Remote {
                 daemon: RwLock::new(daemon),
                 data_dir: dir.clone(),
@@ -155,6 +169,8 @@ pub async fn run(args: McpArgs, global: &GlobalArgs) -> anyhow::Result<ExitCode>
                 trial_file: akev_api::default_trial_file(),
                 mcp_reveal_secrets: args.reveal_secrets,
                 mcp_allow_paths: args.allow_path.clone(),
+                proxy_port: args.proxy_port,
+                proxy_bind: args.proxy_bind.clone(),
                 ..AkevOptions::default()
             })
             .await?;

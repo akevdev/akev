@@ -644,6 +644,17 @@ mod tests {
         assert_eq!(cli.global.token.as_deref(), Some("t"));
         let cli = Cli::try_parse_from(["akev", "mcp", "--allow-launch"]).unwrap();
         assert!(matches!(cli.command, Some(Command::Mcp(ref a)) if a.allow_launch));
+        let cli = Cli::try_parse_from([
+            "akev",
+            "mcp",
+            "--proxy-bind",
+            "0.0.0.0",
+            "--proxy-port",
+            "9000",
+        ])
+        .unwrap();
+        assert!(matches!(cli.command, Some(Command::Mcp(ref a))
+            if a.proxy_bind.as_deref() == Some("0.0.0.0") && a.proxy_port == Some(9000)));
         let cli = Cli::try_parse_from(["akev", "start", "--mcp-allow-launch"]).unwrap();
         assert!(matches!(cli.command, Some(Command::Start(ref a)) if a.mcp_allow_launch));
         let cli = Cli::try_parse_from(["akev"]).unwrap();

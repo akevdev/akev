@@ -125,7 +125,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # ubuntu-24.04-arm: the Linux Arm64 packages are built from this code too.
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     env:
       # Warnings fail the build on Linux (the lint gate); on macOS/Windows they're reported but
@@ -150,7 +151,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: cargo fmt --all -- --check
       - run: cargo clippy --all-targets
-        if: runner.os == 'Linux'
+        if: matrix.os == 'ubuntu-latest'
       # Run every test binary even after a failure, so one CI round reports all of them.
       - run: cargo test --no-fail-fast
 
@@ -188,6 +189,8 @@ jobs:
       # compiler output live.
       - name: Attach to a running JVM
         shell: bash
+        env:
+          JAVA: ${{ matrix.java }}
         run: |
           cargo test -p akev-intercept --test java_agent --no-run
           cargo test -p akev-api --test jvm_attach --no-run
@@ -198,7 +201,13 @@ jobs:
           fi
           cat jvm.log
           if [ "$status" -ne 0 ]; then exit "$status"; fi
-          if grep -q "skipping: no JDK" jvm.log; then echo "JDK not detected"; exit 1; fi
+          # A test that skipped itself tested nothing. The only expected skip is the
+          # java.net.http test on Java 8 (it needs Java 11).
+          allowed='^$'
+          if [ "$JAVA" = 8 ]; then allowed='skipping: Java 11\+ is needed'; fi
+          if grep 'skipping:' jvm.log | grep -Ev "$allowed"; then
+            echo "::error::a JVM test skipped itself (see above)"; exit 1
+          fi
 
   impersonate:
     name: TLS impersonation (BoringSSL, ${{ matrix.os }})
@@ -228,16 +237,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y cmake clang libclang-dev
       - if: runner.os == 'macOS'
         run: brew list cmake >/dev/null 2>&1 || brew install cmake
-      - if: runner.os == 'Windows'
-        uses: ilammy/setup-nasm@v1
+      - name: Install NASM (BoringSSL's assembly)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          choco install nasm --no-progress -y
+          echo "C:\\Program Files\\NASM" >> "$GITHUB_PATH"
       - if: runner.os == 'Windows'
         shell: bash
         run: echo "LIBCLANG_PATH=C:\\Program Files\\LLVM\\bin" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo clippy -p akev-proxy -p akev-api -p akev-cli --features akev-proxy/impersonate --all-targets
+      - run: cargo clippy -p akev-proxy -p akev-api -p akev-cli --features akev-proxy/impersonate,akev-api/impersonate,akev-cli/impersonate --all-targets
         if: runner.os == 'Linux'
-      - run: cargo test -p akev-proxy -p akev-api --features akev-proxy/impersonate,akev-api/impersonate
+      - run: cargo test -p akev-proxy -p akev-api -p akev-cli --features akev-proxy/impersonate,akev-api/impersonate,akev-cli/impersonate
 
   desktop:
     name: Desktop shell and tools (clippy, tests)
@@ -267,6 +280,30 @@ jobs:
       # Not default workspace members (webkit2gtk headers), so the rust job skips them.
       - run: cargo clippy -p akev-desktop -p akev-loadgen --all-targets
       - run: cargo test -p akev-desktop -p akev-loadgen
+
+  desktop-check:
+    name: Desktop shell compiles (${{ matrix.os }})
+    needs: ui
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v8
+        with:
+          name: ui-dist
+          path: ui/dist
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # The release builds these from the same code; this catches platform-specific breakage
+      # (cfg(target_os) code, Tauri plugins) before a tag does.
+      - run: cargo check -p akev-desktop --all-targets
 
   msrv:
     name: Minimum supported Rust version

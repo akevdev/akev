@@ -1,0 +1,48 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.akevdev/akev",
+  "title": "Akev",
+  "description": "Read, search, mock and replay HTTP(S) traffic captured by Akev, the debugging proxy",
+  "websiteUrl": "https://akev.dev/docs/mcp/",
+  "repository": {
+    "url": "https://github.com/akevdev/akev",
+    "source": "github",
+    "id": "1457851863"
+  },
+  "version": "0.1.3",
+  "packages": [
+    {
+      "registryType": "oci",
+      "identifier": "ghcr.io/akevdev/akev:0.1.3",
+      "transport": {
+        "type": "stdio"
+      },
+      "runtimeArguments": [
+        {
+          "type": "named",
+          "name": "-p",
+          "value": "127.0.0.1:8000:8000",
+          "description": "Publish Akev's proxy port, so programs on this machine can send their traffic through it"
+        },
+        {
+          "type": "named",
+          "name": "-v",
+          "value": "akev-data:/data",
+          "description": "Keep Akev's CA, settings and rules between runs"
+        }
+      ],
+      "packageArguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        },
+        {
+          "type": "named",
+          "name": "--proxy-bind",
+          "value": "0.0.0.0",
+          "description": "Accept proxy connections from outside the container (through the published port)"
+        }
+      ]
+    }
+  ]
+}
