@@ -122,6 +122,11 @@ fn fingerprints_match_openssl() {
     assert_eq!(info.spki_fingerprint, expected);
 }
 
+/// OpenSSL 3.0 prints names as `O = Akev, CN = …`, later versions and LibreSSL as `O=Akev, CN=…`.
+fn names_without_spaces(text: &str) -> String {
+    text.replace(" = ", "=")
+}
+
 #[test]
 fn ca_certificate_text_dump() {
     if !have_openssl() {
@@ -132,7 +137,7 @@ fn ca_certificate_text_dump() {
     let cert = write(tmp.path(), "ca.pem", ca.cert_pem());
     let out = openssl(&["x509", "-text", "-noout", "-in", &cert]);
     assert!(out.ok, "{}", out.stderr);
-    let text = out.stdout;
+    let text = names_without_spaces(&out.stdout);
     for needle in [
         "Signature Algorithm: ecdsa-with-SHA256",
         "Subject: O=Akev, OU=",
@@ -150,10 +155,7 @@ fn ca_certificate_text_dump() {
         text.contains("prime256v1") || text.contains("P-256"),
         "{text}"
     );
-    assert!(
-        !text.contains("C=") && !text.contains("C = "),
-        "country must be omitted:\n{text}"
-    );
+    assert!(!text.contains("C="), "country must be omitted:\n{text}");
 }
 
 #[test]
@@ -166,7 +168,7 @@ fn leaf_certificate_text_dump() {
     let leaf = write(tmp.path(), "leaf.pem", leaf_pem(&ca, "api.example.com"));
     let out = openssl(&["x509", "-text", "-noout", "-in", &leaf]);
     assert!(out.ok, "{}", out.stderr);
-    let text = out.stdout;
+    let text = names_without_spaces(&out.stdout);
     for needle in [
         "Subject: CN=api.example.com",
         "DNS:api.example.com, DNS:*.example.com",
