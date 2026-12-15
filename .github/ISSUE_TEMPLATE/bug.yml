@@ -12,7 +12,7 @@ body:
     attributes:
       label: Akev version
       description: "`akev --version`, or Settings → About"
-      placeholder: 0.1.0
+      placeholder: 0.1.4
     validations:
       required: true
   - type: dropdown

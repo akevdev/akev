@@ -6,6 +6,8 @@ user-visible change.
 
 ## Unreleased
 
+## 0.1.4 — 2026-12-15
+
 - A crafted JSON body in captured traffic could crash Akev. serde_json, which reads JSON
   bodies for GraphQL detection, the LLM lens, JWTs and gRPC-JSON, could run out of stack on
   deeply nested input disguised as a raw value (RUSTSEC-2026-0650); serde_json 1.0.157 fixes

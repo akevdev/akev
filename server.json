@@ -9,11 +9,11 @@
     "source": "github",
     "id": "1457851863"
   },
-  "version": "0.1.3",
+  "version": "0.1.4",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/akevdev/akev:0.1.3",
+      "identifier": "ghcr.io/akevdev/akev:0.1.4",
       "transport": {
         "type": "stdio"
       },
