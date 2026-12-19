@@ -4,7 +4,8 @@ name: Publish
 # channels that don't sync themselves:
 #   - linux-repo: the signed apt and dnf repositories at https://packages.akev.dev, served by
 #     GitHub Pages from akevdev/packages (branch gh-pages);
-#   - aur: the AUR package akev-bin;
+#   - aur: the AUR package akev-bin (built and tested every time; pushed only while the
+#     repository variable AUR_ENABLED is 'true');
 #   - mcp-registry: the MCP Registry entry io.github.akevdev/akev (server.json).
 # Every job checks the release's files against its Sigstore-signed SHA256SUMS first.
 #
@@ -232,8 +233,14 @@ jobs:
             su builder -c "cd /pkg && namcap PKGBUILD *.pkg.tar.zst" | tee /tmp/namcap.txt
             if grep " E: " /tmp/namcap.txt; then exit 1; fi'
           cat pkg/.SRCINFO
+      # No AUR account can maintain akev-bin yet (AUR registrations were paused in December
+      # 2026), so the push waits for the AUR_ENABLED repository variable.
+      - name: AUR push switched off
+        if: env.PUBLISH == 'true' && vars.AUR_ENABLED != 'true'
+        run: |
+          echo "AUR push skipped: the AUR_ENABLED repository variable isn't 'true' (docs/RELEASING.md)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Push to the AUR
-        if: env.PUBLISH == 'true'
+        if: env.PUBLISH == 'true' && vars.AUR_ENABLED == 'true'
         env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
         run: |

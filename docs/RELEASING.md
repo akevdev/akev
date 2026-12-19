@@ -230,8 +230,12 @@ publishes anything:
   4. Force-pushes them as a single commit to the `gh-pages` branch of `akevdev/packages`,
      which GitHub Pages serves as `packages.akev.dev`.
 - **AUR** (`aur`): builds `akev-bin` with `makepkg` in an Arch container, installs it and runs
-  `namcap`. Then it pushes `PKGBUILD` and `.SRCINFO` to
-  `ssh://aur@aur.archlinux.org/akev-bin.git`.
+  `namcap`. Then, if the repository variable `AUR_ENABLED` is `true`, it pushes `PKGBUILD` and
+  `.SRCINFO` to `ssh://aur@aur.archlinux.org/akev-bin.git`. **Not published yet:** AUR
+  registrations were paused when 0.1.4 came out, so no AUR account holds `AUR_SSH_KEY` and
+  `AUR_ENABLED` is unset. Once an account has the key, run
+  `gh variable set AUR_ENABLED --body true`, then the `aur` channel for the latest release
+  (below); the first push creates the package.
 - **MCP Registry** (`mcp-registry`):
   1. Checks that `server.json` names this version.
   2. Checks that the image's `io.modelcontextprotocol.server.name` label matches.
@@ -255,7 +259,7 @@ It needs these repository secrets:
 |---|---|
 | `LINUX_REPO_GPG_KEY`, `LINUX_REPO_GPG_PASSPHRASE` | the [repository key](#linux-packages-the-repository-key) |
 | `PACKAGES_DEPLOY_KEY` | private half of an SSH key whose public half is a deploy key, with write access, on `akevdev/packages` |
-| `AUR_SSH_KEY` | private half of an SSH key registered on the AUR account that maintains `akev-bin` |
+| `AUR_SSH_KEY` | private half of an SSH key registered on the AUR account that maintains `akev-bin` (used only while the variable `AUR_ENABLED` is `true`) |
 
 `packages.akev.dev` is a public repository, `akevdev/packages`, with GitHub Pages serving
 the root of its `gh-pages` branch:

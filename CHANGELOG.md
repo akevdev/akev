@@ -22,9 +22,8 @@ user-visible change.
   `docker run -i --rm -p 127.0.0.1:8000:8000 ghcr.io/akevdev/akev mcp --proxy-bind 0.0.0.0`
   lets programs on the host send their traffic through the agent's Akev.
 - New ways to install. On Debian, Ubuntu and Fedora, the desktop app comes from signed apt
-  and dnf repositories at `packages.akev.dev`, so it updates with the rest of the system.
-  Arch users get the command line, with shell completions, from the AUR (`akev-bin`). The MCP
-  server is listed in the MCP Registry as `io.github.akevdev/akev`. The `.rpm` packages are
+  and dnf repositories at `packages.akev.dev`, so it updates with the rest of the system. The
+  MCP server is listed in the MCP Registry as `io.github.akevdev/akev`. The `.rpm` packages are
   now signed, so `dnf` and RPM 6 accept them without `--nogpgcheck` once the key is imported.
   The key's fingerprint is `59F4 3832 B047 F454 381B 5F66 0BB7 B4B9 E1F9 D463`.
 - Rust · reqwest snippets for requests with a non-ASCII header value failed with
